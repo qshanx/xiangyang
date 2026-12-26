@@ -18,6 +18,9 @@ let learnerId=0;const failedRequests=new Set<string>();const droppedRequests=new
 const model:any={
  async *stream(input:any){
   const last=input.messages.at(-1).content;const text=typeof last==='string'?last:JSON.stringify(last)
+  if(input.messages.some((m:any)=>m.role==='user'&&JSON.stringify(m.content).includes('计算 1/2 + 3/4。'))){
+   yield {content:'@calculate{"expressions":["1/2+3/4"],"original":true}'};return
+  }
   if(text.includes('填空题卡测试')){yield {content:'填写题卡即可。\n[AI_COACH_QUESTION]'+JSON.stringify({id:'fill-card-1',type:'fill_blank',stem:'$6\\times7$ 等于多少？',placeholder:'填写数值'})+'[/AI_COACH_QUESTION]'};return}
   if(text.includes('损坏题卡测试')){yield {content:'我们可以继续讨论。\n[AI_COACH_QUESTION]{not-json}[/AI_COACH_QUESTION]'};return}
   if(text.includes('选择题卡测试')){yield {content:'请在题卡作答。\n'};await delay(600);yield {content:'[AI_COACH_QUESTION]'+JSON.stringify({id:'choice-card-1',type:'single_choice',stem:'$1+1$ 等于多少？',options:[{label:'A',text:'1'},{label:'B',text:'2'},{label:'C',text:'3'},{label:'D',text:'4'}]})+'[/AI_COACH_QUESTION]'};return}

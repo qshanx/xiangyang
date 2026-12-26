@@ -98,8 +98,8 @@ test('desktop: optimize a large original and recover the same legacy question vi
   })
   await page.goto(base + '/student/ai-teacher/wrong-question/' + id)
   await page.waitForSelector('input[aria-label="补传错题原图"]')
-  // Entering a legacy question starts a learning map. Compare the same settled conversation on both sides.
-  await page.waitForFunction(() => document.querySelector('.learning-map')?.textContent.includes('展开核对'))
+  // Wait for the verified sum in the legacy exercise's learning map before uploading.
+  await page.waitForFunction(() => document.querySelector('.learning-map')?.textContent.includes('1.25'))
   const before = await readState()
   assert.ok(before.coachingState.conversation.messages.some(m => m.role === 'assistant' && m.status === 'complete'))
   const original = await chooseQuestionImage(page, 'large')

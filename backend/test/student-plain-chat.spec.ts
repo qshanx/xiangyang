@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { coachCalculator } from '../src/student/coach-calculator'
 import { interactiveFeedbackFilter } from '../src/student/student-coach-agent'
 import { coachInteractionRule } from '../src/rag/ai-learning-coach.prompt'
 import { LlmService } from '../src/rag/llm.service'
@@ -13,7 +14,7 @@ import * as assert from 'node:assert/strict'
 import { buildConversationPrompt, ConversationContext } from '../src/rag/conversation-context'
 import { RetrievalService } from '../src/rag/retrieval.service'
 import { findTheoremPages, theoremPageQuestion } from '../src/rag/textbook-theorem-evidence'
-import { StudentService } from '../src/student/student.service'
+import { singleRuleTextFilter, StudentService } from '../src/student/student.service'
 import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -1209,6 +1210,215 @@ const mistakenComparison = [
   '', averageFormula,
 ].join('\n')
 
+function statisticsRequest(extra: Record<string, unknown> = {}) {
+  return '@calculate' + JSON.stringify({
+    series: [{ name: '甲组', values: [12.3, 12.45, 12.6] }, { name: '乙组', values: [10.2, 10.5, 10.8] }],
+    columns: ['min', 'max', 'mean'], table: true, places: 2, unit: '厘米', findings: true, formula: true, ...extra,
+  })
+}
+
+test('计算请求绑定原式，四则、分数、比较、根式、百分比、应用题和改数不信模型心算', () => {
+  for (const [question, plan, expected] of [
+    ['三加四等于几？', { expressions: ['3*4'] }, '3+4 = **7**'],
+    ['请问 3＋4＝6 对吗？', { compare: ['3+4', '6'] }, '7 > 6'],
+    ['0.1 + 0.2', { expressions: ['0.1+0.2'] }, '**0.3**'],
+    ['算一下 (18.5 - 3.5) × 4 ÷ 6。', { expressions: ['18.5-3.5'] }, '**10**'],
+    ['5/6 减去 1/4 是多少？', { expressions: ['5/6-1/4'] }, '**7/12**'],
+    ['7/9 和 5/6 比大小', { compare: ['7/9', '5/6'] }, '**7/9 < 5/6**'],
+    ['√144 + 2³', { expressions: ['sqrt(144)+2^3'] }, '**20**'],
+    ['240 元打八折，再减 15 元', { expressions: ['240*0.8-15'], unit: '元' }, '**177** 元'],
+    ['有 80 人，20 人参加。求占比。', { expressions: ['20/80'], percent: true }, '**25%**'],
+    ['温度从 -4.5 摄氏度到 2.75 摄氏度', { expressions: ['2.75-(-4.5)'] }, '**7.25**'],
+    ['七除以零', { expressions: ['7/0'] }, '除数不能为 0'],
+    ['手上有两个橘子，又得到一个，手上有几个？', { expressions: ['2+1'] }, '**3**'],
+    ['二分之一加三分之一，得多少？', { expressions: ['1/2+1/3'] }, '**5/6**'],
+  ] as const) {
+    const raw = JSON.stringify(plan)
+    const calculator = coachCalculator(question)
+    const answer = calculator.render(raw)
+    assert.ok(answer.includes(expected), question + ' ' + answer)
+    const filter = calculator.filter()
+    for (const c of '@calculate' + raw) assert.equal(filter(c), '')
+    assert.equal(filter('', true), answer)
+  }
+})
+
+test('兼容入口对解不等式保留代数讲解和数值核验，提示请求不添加完整解答要求', async () => {
+  const content = '解不等式 2x+3>7'
+  const answer = '两边同时减 3 得 $2x>4$，所以 $x>2$。'
+  for (const stream of [false, true]) {
+    const f = createFixture()
+    f.setModelReply(answer)
+    if (stream) {
+      for await (const _event of f.service.streamMessage(41, 8, '测试', { content })) { /* consume */ }
+    } else await f.service.sendMessage(41, 8, { content })
+    assert.ok(f.messages.at(-1).content.endsWith('$x>2$'))
+    assert.match(f.calls[0].options.algebraGuidance, /解不等式/)
+    assert.equal(f.calls[0].options.calculationGuidance, undefined)
+  }
+  const hint = coachCalculator(content + '，只给我提示，不要告诉我结果。')
+  assert.equal(hint.answerOptions.algebraGuidance, undefined)
+  assert.doesNotMatch(hint.checkText('所以 x>2。'), /x>2/)
+})
+
+test('引用教材的兼容流仍提供计算工具，中文分数从原式核算且不把书页当作结果', async () => {
+  const f = createFixture(true)
+  f.setModelReply('二分之一加三分之一是七分之五。')
+  let answer = ''
+  for await (const event of f.service.streamMessage(41, 8, '测试', { content: '二分之一加三分之一，结果是多少？' })) {
+    if (event.type === 'text_delta') answer += event.text
+  }
+  assert.match(f.calls[0].options.calculationGuidance, /@calculate/)
+  assert.equal(answer, '(1÷2)+(1÷3) = **5/6**')
+  assert.equal(f.messages.at(-1).content, answer)
+  const small = createFixture(true)
+  small.setModelReply('@calculate{"expressions":["2+1"]}')
+  const result = await small.service.sendMessage(41, 8, { content: '手上有两个橘子，又得到一个，手上有几个？' })
+  assert.match(small.calls[0].options.calculationGuidance, /@calculate/)
+  assert.equal(result.content, '2+1 = **3**')
+  assert.equal(coachCalculator('第一单元在第几页？', undefined, true).checkText('在第 9 页[S1]。'), '在第 9 页[S1]。')
+  const explanation = '把一个整体平均分成两份，取其中一份。'
+  for (const cited of [false, true]) {
+    const literal = coachCalculator('二分之一是什么意思？', undefined, cited)
+    assert.equal(literal.checkText(explanation), explanation)
+    const checked = literal.checkText('一半就是 1 ÷ 2 = 0.6。')
+    assert.ok(checked.includes('平均分成') && checked.includes('0.5') && !checked.includes('0.6'))
+    assert.equal(coachCalculator('二分之一化成小数', undefined, cited).render('{"expressions":["1/2"]}'),
+      '把一个整体平均分成 **2 份**，取其中的 **1 份**，就是 1/2。\n\n1÷2 = **0.5**')
+    const percent = literal.render('{"expressions":["1/2"],"percent":true}')
+    assert.ok(percent.includes('平均分成 **2 份**') && percent.includes('取其中的 **1 份**') && percent.includes('**50%**'))
+  }
+})
+
+test('完整算式保留一元符号、根号和平方，比较不能吞掉分母或从纯文本断言大小', () => {
+  for (const [question, answer] of [
+    ['sqrt(144)+2', '**14**'], ['负三加四', '**1**'], ['− 3+4', '**1**'], ['八的平方是多少', '**64**'],
+    ['算一下八的平方', '**64**'], ['-sqrt(144)+2', '**-10**'], ['负根号 144 加二', '**-10**'],
+  ]) {
+    const q = coachCalculator(question)
+    assert.ok(q.hold)
+    assert.ok(q.render('{"expressions":["144+2"]}').includes(answer), question)
+    assert.ok(q.checkText('六十三').includes(answer), question)
+  }
+  const q = coachCalculator('7/9 和 5/6 比大小')
+  assert.match(q.checkText('7/9 更大。'), /还没能核实/)
+  const casual = coachCalculator('请比较一下 7/9 和 5/6')
+  assert.ok(casual.render('{"compare":["7","5"]}').includes('7/9 < 5/6'))
+  const compound = coachCalculator('1/2+1 和 2/3 比大小')
+  assert.ok(compound.render('{"compare":["1/2+1","2/3"]}').includes('1/2+1 > 2/3'))
+  assert.equal(q.render('{"compare":["7","5"]}'), '核算得 **7/9 < 5/6**。')
+})
+
+test('比较时核算伴随的中间式，三角形的范围既不含端点也不采信模型填写的边界', () => {
+  const q = coachCalculator('如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？')
+  const result = q.render('{"expressions":["3+4","4-3"],"compare":["7","3+4"]}')
+  assert.equal(result, '3+4 = **7**\n\n4-3 = **1**\n\n核算得 **7 = 3+4**。')
+  assert.match(q.render('{"expressions":["3+4","4/0"],"compare":["7","3+4"]}'), /还没能核实/)
+  assert.match(q.render('{"triangleSide":{"sides":[3,4],"target":6}}'), /还没能核实/)
+  assert.match(q.render('{"triangleSide":{"sides":[3,4],"target":7}}'), /不可以.*\n\n.*\n\n.*1 < 第三边 < 7.*共线/)
+  assert.match(q.render('{"triangleSide":{"sides":[3,4],"target":7},"answer":8}'), /还没能核实/)
+  assert.match(q.render('{"triangleSide":{"sides":[3,4],"target":7,"relation":"<"}}'), /还没能核实/)
+  const less = coachCalculator('如果两边分别是 3 和 4，第三边可以小于 7 吗？')
+  assert.match(less.render('{"triangleSide":{"sides":[3,4],"target":7}}'), /一定小于 7，不可以等于或大于 7/)
+  assert.match(coachCalculator('两边长为 3 和 4，第三边能取 1 吗？').render('{"triangleSide":{"sides":[3,4],"target":1}}'), /不可以/)
+  assert.match(coachCalculator('两边长为 3 和 4，第三边能取 5 吗？').render('{"triangleSide":{"sides":[3,4],"target":5}}'), /第三边可以取 5/)
+  assert.match(coachCalculator('三边为 2 米、5 厘米、4 米。').render('{"triangleSide":{"sides":[2,5],"target":4},"unit":"米"}'), /还没能核实/)
+})
+
+test('不提前揭答，原答可在本轮引用，切换任务不拿旧题覆盖新文本', () => {
+  for (const text of ['3+4，先别告诉我答案，教我怎么想。', '把 3+4 改写成一道练习，答案留空。']) {
+    const q = coachCalculator(text)
+    for (const result of [q.checkText('先观察加号。'), q.checkText('结果是七'), q.render('{"expressions":["3+4"]}')]) {
+      assert.doesNotMatch(result, /7|七/)
+      if (text.includes('留空')) assert.ok(result.includes('3+4 = ____'))
+      assert.ok(result.trim())
+    }
+  }
+  const saved = { title: '求 3+4 的和。', studentOriginalAnswer: '6' }
+  const question = coachCalculator('我写的6错在哪里？', undefined, false, saved)
+  assert.equal(question.render('{"original":true,"expressions":["3+4"]}'),
+    '3+4 = **7**\n\n原答 6 与核算结果不一致。')
+  const changed = coachCalculator('现在改聊语文，举一个多音字。', undefined, false, saved)
+  const reply = '1. 行走。 2. 银行。'
+  assert.equal(changed.checkText(reply), reply)
+  const switched = coachCalculator('现在改聊语文，举一个多音字。', '甲组 2、3、4，求平均数。')
+  assert.ok(!switched.terminal && !switched.required)
+  assert.equal(switched.checkText('行有两种读音。'), '行有两种读音。')
+  assert.equal(switched.checkText(reply), reply)
+  const request = '改聊语文，举三个多音字。'
+  const examples = '三个例子是行、长、重。'
+  assert.equal(coachCalculator(request, '甲组 2、3、4，求平均数。').checkText(examples), examples)
+  assert.equal(coachCalculator('刚才那题先不聊了，' + request, undefined, false, saved).checkText(examples), examples)
+  assert.match(coachCalculator('再核算一遍', '甲组 2、3、4，求平均数。').checkText('平均数为 9。'), /还没能核实/)
+})
+
+test('无关中文数量词、教材页码和普通鼓励不会变成计算结果', () => {
+  for (const [question, reply] of [
+    ['这两个量怎么一起变化？', '一起看示意图。'],
+    ['请只回复：三角形有三个角。', '三角形有三个角。'],
+    ['等式两边同时加一后怎么核对？', '见 PDF 物理第 17 页[S1]。'],
+  ]) {
+    assert.equal(coachCalculator(question, undefined, true).checkText(reply), reply)
+  }
+  assert.equal(coachCalculator('继续解释刚才选的计算', undefined, false, { title: '1+1' })
+    .checkText('一起检查符号。'), '一起检查符号。')
+})
+
+test('原算式核对覆盖错误口算，统计参数前的自由文字、无关标题和辅助列不进入结果', () => {
+  const q = coachCalculator('请核对 3 + 4 等于多少。')
+  for (const reply of ['等于六', '3 + 4 = 6', '结果是 999']) assert.equal(q.checkText(reply), '3 + 4 = **7**')
+  const equality = coachCalculator('3+4=6 对吗？')
+  assert.ok(equality.checkText('是的。').includes('7 > 6'))
+  assert.equal(equality.render('{"expressions":["3+4"],"compare":["3+4","6"]}'),
+    '3+4 = **7**\n\n核算得 **7 > 6**，原式不成立。')
+  const service = coachCalculator(comparisonQuestion)
+  const reply = service.checkText('先公布错误的 2.10。\n' + statisticsRequest({ title: '我的临时标题' }))
+  assertMeasurementFindings(reply)
+  assert.ok(!reply.includes('我的临时标题') && !reply.includes('先公布'))
+  const blank = coachCalculator('甲组 2、3、4，乙组 7、11、12。平均数留空。')
+    .render(JSON.stringify({ series: [{ name: '甲组', values: [2, 3, 4] }, { name: '乙组', values: [7, 11, 12] }],
+      table: true, columns: ['sum', 'count'], blanks: ['mean'], findings: true }))
+  assert.equal(blank.split('待求').length, 3)
+  assert.doesNotMatch(blank, /总和|个数|极差/)
+})
+
+test('无对应输入、超限、数值越界、不支持的操作和不完整工具参数均不可执行', () => {
+  const q = coachCalculator('一本 13 元的书，买 9 本。')
+  for (const raw of [
+    '', '{', '{}', '{"expressions":["13*9"],"compare":["9","13"]}', '{"expressions":["13*9"],"answer":5}', '{"expressions":["13*9"]}未验证结论',
+    ...['13*19', '13/0', '9^99999', '1e500', 'NaN', '13', 'eval(9)', '9+process.exit()', '13*9;while(true){}'].map(s => JSON.stringify({ expressions: [s] })),
+    JSON.stringify({ expressions: Array(20).fill('13*9') }), JSON.stringify({ expressions: ['13*9'], unit: '<script>' }),
+    JSON.stringify({ expressions: ['13*9'], places: 200 }),
+  ]) assert.match(q.render(raw), /还没能核实/, raw)
+  assert.match(q.checkText('一共需要 118 元。'), /还没能核实/)
+  assert.match(q.checkText('一共需要一百一十八元。'), /还没能核实/)
+  const changed = coachCalculator('再算 12+8。', undefined, false, { title: '原题是 3+4。' })
+  assert.match(changed.render('{"original":true,"expressions":["3+4"]}'), /还没能核实/)
+  assert.match(coachCalculator('换个例子，买 8 本每本 11 元的书。', '一本 13 元，买 9 本。')
+    .render('{"previous":true,"expressions":["13*9"]}'), /还没能核实/)
+})
+
+test('错题核算与原答比较只使用已保存的题目和原答，模型不能改写其中任一数值', () => {
+  const original = { title: '求 3+4 的和。', studentOriginalAnswer: '6' }
+  const q = coachCalculator('帮我重新核实原题。', undefined, false, original)
+  assert.ok(q.terminal && q.required)
+  const result = q.render('{"expressions":["3*4"],"compare":["12","3*4"]}')
+  assert.equal(q.checkText('答案是6。'), result)
+  assert.equal(result, '3+4 = **7**\n\n原答 6 与核算结果不一致。')
+  const changed = coachCalculator('每盒 5 元，买 3 盒。', undefined, false, original)
+  assert.match(changed.checkText('一共 19 元。'), /还没能核实/)
+  assert.equal(changed.render('{"expressions":["5*3"],"unit":"元"}'), '5×3 = **15** 元')
+})
+
+test('追问只复用相邻的用户原始读数，显示精度不能把不同的均值与中位数说成相等', () => {
+  const q = coachCalculator('求刚才的极差', '甲组 0.00、0.01、0.01 厘米。')
+  assert.ok(q.render('{"expressions":["0.01-0.00"],"unit":"厘米","previous":true}').includes('**0.01**'))
+  const rounded = q.render('{"series":[{"values":[0,0.01,0.01]}],"columns":["mean","median"],"unit":"厘米","previous":true,"findings":true}')
+  assert.match(rounded, /未舍入的平均值小于中位数/)
+  assert.doesNotMatch(rounded, /0\.01 = 0\.01/)
+})
+
+
 function assertMeasurementFindings(text: string) {
   assert.ok(text.startsWith(comparisonTable + '\n'))
   assert.ok(text.endsWith(averageFormula))
@@ -1222,7 +1432,7 @@ function assertMeasurementFindings(text: string) {
 
 for (const withKb of [true, false]) test('同一批测量数据的增量、极差和逐项差在发送和保存前一致核算 ' + (withKb ? '单册' : '无教材'), async () => {
   const f = createFixture(withKb)
-  f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield* mistakenComparison })() })
+  f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield* statisticsRequest() })() })
   let visible = ''
   for await (const event of f.service.streamMessage(41, 8, '测试', { content: comparisonQuestion, agentUiVersion: 2 })) {
     if (event.type === 'text_delta') {
@@ -1238,19 +1448,15 @@ for (const withKb of [true, false]) test('同一批测量数据的增量、极�
   const restored = await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)
   assert.equal(restored.at(-1)?.content, visible)
   const sync = createFixture(withKb)
-  sync.setModelReply(mistakenComparison)
+  sync.setModelReply(statisticsRequest())
   const result = await sync.service.sendMessage(41, 8, { content: comparisonQuestion })
   assert.equal(result.content, visible)
   assert.equal(sync.messages.at(-1).content, visible)
 })
 
-test('测量发现含括号和补充说明时，逐字输出、保存和刷新均不暴露错误断言', async () => {
+test('测量工具按字符分片传参，标题、表格和公式发送后与刷新相同', async () => {
   const content = '用二级标题“测量记录”开头。请用七列表格列出两组长度（厘米），表头为组别、第一次、第二次、第三次、最小值、最大值、平均值。甲组 12.30、12.45、12.60，乙组 10.20、10.50、10.80。保留两位小数。再用编号列两条发现，加粗关键词，最后用公式说明平均值。'
-  const prefix = '## 测量记录\n\n' + comparisonTable + '\n\n**发现：**\n\n'
-  const suffix = '\n\n**平均值的计算：**\n\n' + averageFormula
-  const reply = prefix
-    + '1. 两组都是**三次测量依次增大**，每次相差 **0.15 厘米**，最小值与最大值正好是第一次和第三次。\n'
-    + '2. 两组数据**波动幅度相同**（都是 0.60 厘米），但乙组整体比甲组**小 1.95 厘米**，说明两组测的可能是不同物体。' + suffix
+  const reply = statisticsRequest({ title: '测量记录' })
   const f = createFixture()
   f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield* reply })() })
   let visible = ''
@@ -1274,7 +1480,7 @@ test('测量发现含括号和补充说明时，逐字输出、保存和刷新�
   assert.equal((await sync.service.sendMessage(41, 8, { content })).content, visible)
 })
 
-test('模型只选择教学顺序，无论如何措辞或算错单元格，表、两条发现和公式都由同一计算结果生成', async () => {
+test('绕过工具的测量断言和错误表格不得发送或保存，按结构化请求选择发现顺序', async () => {
   for (const model of [
     '组内', '两组数据都是每次增加零点一五，差距始终不变。',
     comparisonTable + '\n1. 甲组每个值都比乙组对应值大 **2.10 厘米**，平均值也相差 1.95 厘米。',
@@ -1285,26 +1491,34 @@ test('模型只选择教学顺序，无论如何措辞或算错单元格，表�
     const f = createFixture()
     f.setModelReply(model)
     const result = await f.service.sendMessage(41, 8, { content: comparisonQuestion })
-    assertMeasurementFindings(result.content)
+    assert.match(result.content, /还没能核实/)
     assert.equal(f.calls[0].question, comparisonQuestion)
-    assert.match(f.calls[0].options.measurementGuidance, /测量计算工具已核算.*2\.10、1\.95、1\.80/)
+    assert.match(f.calls[0].options.calculationGuidance, /@calculate/)
     assert.equal(f.messages.at(-1).content, result.content)
+    const filter = coachCalculator(comparisonQuestion).filter()
+    for (const ch of model) assert.equal(filter(ch), '')
+    assert.equal(filter('', true), result.content)
   }
   const f = createFixture()
-  f.setModelReply('组间')
+  f.setModelReply(statisticsRequest({ betweenFirst: true }))
   const result = await f.service.sendMessage(41, 8, { content: comparisonQuestion })
   assert.match(result.content, /^1\. .*甲组减乙组.*2\.10、1\.95、1\.80.*1\.95.*\n2\. .*相邻增量.*0\.30、0\.60/m)
 })
 
 test('改数后按十进制计算，等距、负数、非等距、四舍五入都不借用模型原结论', async () => {
   const f = createFixture()
-  f.setModelReply(mistakenComparison)
+  f.setModelReply(statisticsRequest({ series: [
+    { name: '甲组', values: [12.30, 12.45, 12.60] }, { name: '乙组', values: [10.2, 10.35, 10.50] },
+  ] }))
   const equal = comparisonQuestion.replace('10.20、10.50、10.80', '10.20、10.35、10.50')
   const { content } = await f.service.sendMessage(41, 8, { content: equal })
   assert.match(content, /甲组 0\.15，乙组 0\.15.*0\.30、0\.30/)
   assert.match(content, /2\.10、2\.10、2\.10.*平均值.*2\.10/)
   const other = comparisonQuestion.replace('12.30、12.45、12.60', '-1.005、0.005、0.015')
     .replace('10.20、10.50、10.80', '0.00、0.01、0.01')
+  f.setModelReply(statisticsRequest({ series: [
+    { name: '甲组', values: [-1.005, 0.005, 0.015] }, { name: '乙组', values: [0, 0.01, 0.01] },
+  ] }))
   const answer = (await f.service.sendMessage(41, 8, { content: other })).content
   assert.ok(answer.includes('| 甲组 | -1.01 | 0.01 | 0.02 | -1.01 | 0.02 | -0.33 |'))
   assert.match(answer, /甲组 1\.01、0\.01，乙组 0\.01、0\.00.*1\.02、0\.01/)
@@ -1345,8 +1559,7 @@ test('互动提交在任意切片均保留教学反馈，不产生未落库的�
 test('网关逐字返回数字组名的测量表，末行没有换行仍仅呈现计算工具的结果', async () => {
   const f = createFixture()
   const numericLabels = (text: string) => text.replace('甲组', '1组').replace('乙组', '2组')
-  const prefix = numericLabels(comparisonTable) + '\r\n\r\n### 两条发现\r\n\r\n'
-  const reply = prefix + '1. 两组的**极差**均为 0.30 厘米。\r\n2. 两组每次对应值都相差 2.10 厘米。'
+  const reply = numericLabels(statisticsRequest())
   let calls = 0
   f.prisma.aiModel.findMany = async () => [{ id: 7, provider: 'openai', modelCode: 'test-model', maxTokensLimit: 800 }]
   Object.assign(f.service, { streamGatewayRouting: new ChatGatewayRouting(true, { 'openai:test-model': 'measurement' }) })
@@ -1366,51 +1579,61 @@ test('网关逐字返回数字组名的测量表，末行没有换行仍仅呈�
   assert.equal(f.messages.at(-1).content, visible)
 })
 
-test('测量表为学生留空或要求自行计算时，不在说明里补出答案', async () => {
-  const partial = comparisonTable.replace('12.45 |\n', '待求 |\n').replace('10.80 | 10.50 |', '10.80 | 待求 |')
-  const claim = '\n\n1. 两组每次对应值都相差 2.10 厘米。'
-  for (const [content, table] of [
-    [comparisonQuestion.replace('用两条有序列表', '平均值列先留空，平均值的差让我自己算，暂时别公布结果。用两条有序列表'), partial],
-    [comparisonQuestion + '差值让我自己算。', comparisonTable],
-    [comparisonQuestion + '平均值两格待填。', partial],
-  ]) {
+test('测量表要求留空或自己计算时，保留原始列，发现与公式不提前揭答案', async () => {
+  for (const content of [comparisonQuestion + '平均值列先留空，平均值的差让我自己算。', comparisonQuestion + '平均值两格待填。']) {
     const f = createFixture()
-    f.setModelReply(table + claim)
+    f.setModelReply(statisticsRequest({ blanks: ['mean'] }))
     const result = await f.service.sendMessage(41, 8, { content })
-    assert.equal(result.content, table + claim)
+    assert.equal(result.content, comparisonTable.replace('12.45 |\n', '待求 |\n').replace('10.80 | 10.50 |', '10.80 | 待求 |'))
     assert.equal(f.messages.at(-1).content, result.content)
   }
 })
 
 test('自己测量是数据来源，不等同于要求留给学生自己计算', async () => {
   const f = createFixture()
-  f.setModelReply(mistakenComparison)
+  f.setModelReply(statisticsRequest())
   const result = await f.service.sendMessage(41, 8, { content: '以下是我自己测的。' + comparisonQuestion })
   assertMeasurementFindings(result.content)
 })
 
-test('测量工具不接管提示、混合单位、代码、反例或无关表格', async () => {
+test('加列、换统计项顺序、三组和未排序的偶数个读数仍走工具', async () => {
+  for (const columns of [['min', 'max', 'mean', 'median'], ['min', 'max', 'median', 'mean']]) {
+    const f = createFixture()
+    f.setModelReply(statisticsRequest({ columns }))
+    const result = await f.service.sendMessage(41, 8, { content: comparisonQuestion + '再加一列中位数。' })
+    assert.ok(result.content.includes(columns.at(-1) === 'median' ? '平均值 | 中位数' : '中位数 | 平均值'))
+    assert.match(result.content, /12\.45 = 12\.45/)
+  }
+  const f = createFixture()
+  f.setModelReply(statisticsRequest({ columns: ['median', 'range'], formula: false, series: [
+    { name: '甲组', values: [8, 2, 5, 1] }, { name: '乙组', values: [9, -2, 0, 1] }, { name: '丙组', values: [3, 2, 1, 4] },
+  ] }))
+  const result = await f.service.sendMessage(41, 8, { content: '甲组8、2、5、1厘米，乙组9、-2、0、1厘米，丙组3、2、1、4厘米，比较中位数和极差。' })
+  assert.match(result.content, /甲组 \| 8\.00 \| 2\.00 \| 5\.00 \| 1\.00 \| 3\.50 \| 7\.00/)
+  assert.match(result.content, /乙组 .*0\.50 \| 11\.00/)
+})
+
+test('缺数、换单位、改组、改数和越界输入不能让模型直接给出计算结论', async () => {
+  for (const content of [
+    comparisonQuestion.replace('10.80 厘米', '10.80 毫米'), comparisonQuestion.replace('、10.80', ''),
+    comparisonQuestion + '丙组为 11.22、12.33、13.44 厘米。', comparisonQuestion.replace('10.50', '待测'),
+    comparisonQuestion.replace('12.30', '12.32'), comparisonQuestion.replace('甲组', '丁组'),
+  ]) {
+    const f = createFixture()
+    f.setModelReply(statisticsRequest())
+    assert.match((await f.service.sendMessage(41, 8, { content })).content, /还没能核实/)
+  }
+})
+
+test('提示和分步不被接管，普通讲解保留原意', async () => {
   for (const [content, reply] of [
-    [comparisonQuestion + '再增加中位数一列。', '表格含中位数。'],
-    [comparisonQuestion.replace('最大值、平均值', '最大值、中位数、平均值'), '包含中位数。'],
-    ['请先画折线图。' + comparisonQuestion, '折线图与表格。'],
-    [comparisonQuestion + '并用英语解释原因。', 'English explanation.'],
-    [comparisonQuestion + '先只给提示，不要给出答案。', mistakenComparison],
+    [comparisonQuestion + '只给提示，不要给出答案。', '先数一数组里有几个读数。'],
     [comparisonQuestion + '请一步一步带着我做，先让我算，等我回答。', '先看看甲组有几个读数？'],
-    [comparisonQuestion + '先只列出原始数据，平均值暂不公布。', '自己先算一下。'],
-    [comparisonQuestion.replace('10.80 厘米', '10.80 毫米'), mistakenComparison],
-    [comparisonQuestion.replace('、10.80', ''), mistakenComparison],
-    [comparisonQuestion + '丙组为 11.22、12.33、13.44 厘米。', mistakenComparison],
-    [comparisonQuestion.replace('10.50', '待测'), mistakenComparison],
-    [comparisonQuestion.replace('表格', '图示'), mistakenComparison],
-    [comparisonQuestion + '举例说明错误示例。', mistakenComparison.replace('1. 两组', '### 错误示例\n1. 两组')],
-    [comparisonQuestion + '请判断正误。', mistakenComparison.replace('1. 两组', '1. 并不是两组').replace('2. 甲组', '2. 不能说甲组')],
-    [comparisonQuestion + '只输出代码。', '~~~md\n' + mistakenComparison + '\n~~~'],
+    ['请解释什么是平均数。', '把总和平均分给每一个数据。'],
   ]) {
     const f = createFixture()
     f.setModelReply(reply)
-    const result = await f.service.sendMessage(41, 8, { content })
-    assert.equal(result.content, reply, content)
+    assert.equal((await f.service.sendMessage(41, 8, { content })).content, reply)
   }
 })
 
@@ -1421,9 +1644,9 @@ test('主模型未输出时备用模型也核对测量结论，有正文后中�
     f.prisma.aiModel.findFirst = async ({ where }: any) => ({ id: where.id?.not ? 19 : 7 })
     f.llm.answerWithModelStream = async (_q: string, _c: unknown[], id: number) => {
       models.push(id)
-      if (id === 19) return { stream: (async function* () { yield mistakenComparison })() }
+      if (id === 19) return { stream: (async function* () { yield statisticsRequest() })() }
       return { stream: (async function* () {
-        if (interrupt) yield comparisonTable + '\n\n1. 两组数据都'
+        if (interrupt) yield statisticsRequest().slice(0, -2)
         throw new Error('disconnected')
       })() }
     }
@@ -1435,7 +1658,7 @@ test('主模型未输出时备用模型也核对测量结论，有正文后中�
     }
     if (interrupt) {
       await assert.rejects(ask, /回答未完成/)
-      assert.ok(visible.startsWith(comparisonTable))
+      assert.equal(visible, '')
       assert.equal(f.messages.at(-1).contentType, 'process_failed')
       assert.deepEqual(models, [7])
     } else {
@@ -2089,7 +2312,7 @@ test('学习教练经原 Agent 工具流直接保存交互讲解，不创建待�
     assert.equal(++calls, 1)
     assert.equal(request.toolChoice, 'required')
     assert.equal(request.messages.at(-1)?.content, content)
-    assert.deepEqual(request.tools?.map(tool => tool.function.name).sort(), ['assign_independent_question', 'draw_interactive_scene', 'present_learning_ui', 'reply_in_text'])
+    assert.deepEqual(request.tools?.map(tool => tool.function.name).sort(), ['assign_independent_question', 'calculate', 'draw_interactive_scene', 'present_learning_ui', 'reply_in_text'])
     const system = String(request.messages[0].content)
     assert.ok(!system.includes('需要画图时必须调用 present_learning_ui'))
     assert.match(system, /静态题图.*present_learning_ui/)
@@ -2189,6 +2412,17 @@ test('无教材时模板和普通词义不启动课程，明确开课和独立�
     assert.equal(system.includes('【小测汇总与试卷批改】'), review, content)
     assert.equal(requests.at(-1)!.messages.at(-1)?.content, content)
   }
+})
+
+test('单原页引用在任意分片下只保留当轮标号，不损坏数学区间、点和元组', () => {
+  const filter = singleRuleTextFilter()
+  const text = '不能。等号不成立[S2]，三点共线。严格大于[来源于 S2]。'
+    + '规则[来源于 S1, S2]。**S2**：推导[2]。保留[S1]，(a,b,c)、(2)、[2,7]、[x]。'
+  const result = Array.from(text, c => filter(c)).join('') + filter('', true)
+  assert.match(result, /不能。等号不成立，三点共线。/)
+  assert.match(result, /严格大于。规则\[(?:来源于 )?S1\]。/)
+  assert.match(result, /推导。保留\[S1\]，\(a,b,c\)、\(2\)、\[2,7\]、\[x\]。/)
+  assert.doesNotMatch(result, /\bS2\b|\[2\]/)
 })
 
 for (const agent of [false, true]) {
@@ -2318,6 +2552,7 @@ for (const agent of [false, true]) {
     const other = { ...common, chunkId: 42, pageStart: 27, pageEnd: 35, snippet: wrong }
     const page = { ...common, chunkId: 43, pageStart: 14, pageEnd: 15, snippet: '上一页的练习。' + rule + example }
     let followUp = false
+    let numericReply = ''
     const hits = () => followUp ? [index, other, page] : [index, page]
     const citations = new SourceCitationService(f.prisma)
     citations.resolve = async () => hits().map((s, i) => ({ ...s, citationLabel: 'S' + (i + 1) }))
@@ -2334,8 +2569,8 @@ for (const agent of [false, true]) {
     const port = { async complete(): Promise<never> { return assert.fail('expected streaming') },
       async *stream(request: ChatCompletionRequest) {
         requests.push(request)
-        const parts = followUp ? Array.from('不能。等号不成立[S2]，三点共线。严格大于[来源于 S2]。'
-          + '规则[来源于 S1, S2]。**S2**：推导[2]。保留[S1]，(a,b,c)、(2)、[2,7]、[x]。') : ['要严格大于。']
+        const parts = numericReply ? Array.from(numericReply) : followUp
+          ? Array.from('@calculate{"triangleSide":{"sides":[3,4],"target":7}}') : ['要严格大于。']
         for (const content of parts) yield { model: 'test-model', content }
         yield { model: 'test-model', content: '', finishReason: 'stop' }
       } }
@@ -2358,22 +2593,70 @@ for (const agent of [false, true]) {
     const second = await ask('如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？')
     const prompt = String(requests.at(-1)!.messages[0].content)
     const saved = await new StudentChatSessionService(f.prisma, {} as any).listMessages(41, 8)
-    const restored = saved.find(row => row.content.includes('等号不成立'))!
+    const restored = saved.find(row => row.content === second.content)!
     const pages = (list: any[]) => list.map(s => [s.citationLabel, s.pageStart, s.pageEnd])
     t.diagnostic(JSON.stringify({ agent, rule: prompt.includes(rule), example: prompt.includes(example),
       unrelated: prompt.includes(wrong), live: pages(second.sources), refreshed: pages(restored.sources as any[]) }))
     assert.deepEqual(pages(second.sources), [['S1', 15, 15]])
     assert.deepEqual(restored.sources, second.sources)
     assert.equal(restored.content, second.content)
-    assert.match(second.content, /不能。等号不成立，三点共线。/)
-    assert.match(second.content, /严格大于。规则\[(?:来源于 )?S1\]。/)
-    assert.match(second.content, /推导。保留\[S1\]，\(a,b,c\)、\(2\)、\[2,7\]、\[x\]。/)
+    assert.match(second.content, /3 \+ 4 = 7/)
+    assert.match(second.content, /1 < 第三边 < 7.*共线/)
+    assert.equal(second.content.split('教材依据：').length, 2)
     assert.doesNotMatch(second.content, /\bS2\b|\[2\]/)
     assert.ok(prompt.includes(rule) && prompt.includes(example))
     assert.doesNotMatch(prompt, /探索三角形全等|上一页的练习|本册目录/)
     assert.doesNotMatch(JSON.stringify(requests.at(-1)!.messages.filter(msg => msg.role === 'assistant')), /\[S2\]/)
     assert.ok(saved.some(row => row.content === first.content && row.content.includes('[S2]')))
     if (agent) assert.ok(!requests.at(-1)!.tools?.some(tool => tool.function.name === 'search_learning_material'))
+    followUp = false
+    for (const valid of [false, true]) {
+      numericReply = valid ? '@calculate{"triangleSide":{"sides":[3,4],"target":8}}' : '3+4=8，第三边可以取8。'
+      const result = await ask('三根木棒长3、4、8，能围成三角形吗？')
+      assert.equal(result.content.split('教材依据：').length, 2)
+      assert.doesNotMatch(result.content, /3\+4=8|可以取8|@calculate/)
+      assert.match(result.content, valid ? /1 < 第三边 < 7/ : /还没能核实/)
+      assert.equal(f.messages.at(-1).content, result.content)
+      if (valid) assert.deepEqual(pages(result.sources), [['S2', 15, 15]])
+    }
+    if (!agent) return
+    // Drop the connection immediately after the authorized preface. The
+    // saved source must still be current when the same request is retried.
+    const repository = f.prisma.chatMessage
+    const findFirst = repository.findFirst
+    repository.findFirst = (args: any) => args.where.sequence === undefined ? findFirst(args)
+      : f.messages.find(m => m.sequence === args.where.sequence && m.role === args.where.role)
+    repository.update = async ({ where, data }: any) => Object.assign(f.messages.find(m => m.id === where.id), data)
+    f.prisma.tutorAnswerIdentity = { findFirst: async () => null }
+    for (const version of [32, 33]) {
+      const dto = { content: '三根木棒长3、4、8，能围成三角形吗？', agentUiVersion: 2 as const }
+      for await (const event of f.service.streamMessage(41, 8, '小满', dto)) {
+        if (event.type === 'text_delta') { assert.match(event.text, /^教材依据：/); break }
+      }
+      const requestId = f.messages.at(-2).requestKey
+      const trace = { requestId, idempotencyKey: requestId, correlationId: requestId,
+        conversationRef: 'student-v1:41', occurredAt: new Date().toISOString() }
+      f.prisma.knowledgeDocument.findMany = async () => [{ id: 21, knowledgeBaseId: 11,
+        currentReadyVersion: { id: version, sourceFileHash: common.fileHash, status: 'ready' } }]
+      const received: string[] = []
+      const retry = async () => {
+        for await (const event of f.service.streamMessage(41, 8, '小满', dto, trace)) {
+          if (event.type === 'text_delta') received.push(event.text)
+        }
+      }
+      numericReply = '3+4=8，第三边可以取8。'
+      if (version === 32) {
+        await retry()
+        assert.equal(received.join(''), f.messages.at(-1).content)
+        assert.equal(received.join('').split('教材依据：').length, 2)
+        assert.match(received.join(''), /还没能核实/)
+        assert.doesNotMatch(received.join(''), /可以取8/)
+        assert.ok(requests.at(-1)!.tools?.some(tool => tool.function.name === 'calculate'))
+      } else {
+        await assert.rejects(retry, /教材范围已变化/)
+        assert.deepEqual(received, [])
+      }
+    }
   })
 }
 
@@ -2435,7 +2718,15 @@ test('单册教材明确学习和数值追问直接开始教学流，不等报�
     '我想学三角形的三边关系', '如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？',
     '请带我复习勾股定理。', '若两条边长为 2.5 和 6，第三条边能大于 9 吗？',
   ]
-  for (const content of questions) {
+  const responses = [
+    ['这是普通对话回答。', '这是普通对话回答。'],
+    ['@calculate{"triangleSide":{"sides":[3,4],"target":7}}', '1 < 第三边 < 7'],
+    ['这是普通对话回答。', '这是普通对话回答。'],
+    ['@calculate{"triangleSide":{"sides":[2.5,6],"target":9}}', '3.5 < 第三边 < 8.5'],
+  ]
+  for (const [index, content] of questions.entries()) {
+    const [reply, expected] = responses[index]
+    f.setModelReply(reply)
     let text = ''
     for await (const event of f.service.streamMessage(41, 8, '小满', { content })) {
       if (event.type === 'text_delta') {
@@ -2444,7 +2735,11 @@ test('单册教材明确学习和数值追问直接开始教学流，不等报�
       }
       if (event.type === 'completed') assert.equal(event.content, text)
     }
-    assert.equal(text, '这是普通对话回答。')
+    if (reply === expected) assert.equal(text, expected)
+    else {
+      assert.ok(text.includes(expected) && text.includes('不可以'), text)
+      assert.match(f.calls[index].options.calculationGuidance, /triangleSide/)
+    }
     assert.equal(f.messages.at(-1).content, text)
   }
   assert.deepEqual(events, questions.map(() => '教学正文'))

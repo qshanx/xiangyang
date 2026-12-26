@@ -8,16 +8,123 @@ import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-ag
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
 import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 
-function fixture(content: string) {
+function fixture(content: string, repaired = content) {
   const requests: any[] = []
   const service = new StudentWrongQuestionAiAnalysisService(
     { aiModel: { findMany: async () => [{ id: 1, provider: 'openai', modelCode: 'fixture' }] } } as any,
     {} as any,
-    { stream: async function* (request: any) { requests.push(request); yield { content } } } as any,
+    {
+      complete: async (request: any) => { requests.push(request); return { content: requests.length === 1 ? content : repaired } },
+      stream: async function* (request: any) { requests.push(request); yield { content } },
+    } as any,
     { resolve: () => 'fixture' } as any,
   )
   return { service, requests }
 }
+
+test('错题同步计算只请求完整算式，拒收绕过计算工具的口算回复', async () => {
+  for (const [question, expression, answer] of [
+    ['求 3/4 的倒数', '1/(3/4)', '4/3'],
+    ['(3+4) 的相反数是多少？', '-(3+4)', '-7'],
+    ['某数为0.03，扩大100倍后用百分数表示。', '0.03*100', '300%'],
+    ['0.03 用百分数表示是多少？', '0.03', '3%'],
+  ]) {
+    const input = { mode: 'guide', messages: [{ role: 'user', content: question }] }
+    const { service, requests } = fixture(JSON.stringify({ calculation: { expressions: [expression], percent: answer.endsWith('%') } }))
+    const result = await service.discussLearning(input, false, 'wrong-question')
+    assert.ok(result.reply.endsWith('**' + answer + '**'), result.reply)
+    const system = requests[0].messages[0].content
+    assert.match(system, /"calculation"/)
+    assert.doesNotMatch(system, /"reply"|错题讲解后的自由对话/)
+    const oral = fixture(JSON.stringify({ reply: '答案为 0.75。' }))
+    assert.match((await oral.service.discussLearning(input, false, 'wrong-question')).reply, /还没能核实/)
+  }
+  const { service, requests } = fixture(JSON.stringify({ reply: '先看等号两边的结构。' }))
+  const input = { mode: 'guide', messages: [{ role: 'user', content: '为什么 x^2-14x+49=(x-7)^2？' }] }
+  assert.equal((await service.discussLearning(input, false, 'wrong-question')).reply, '先看等号两边的结构。')
+  assert.match(requests[0].messages[0].content, /解不等式/)
+  assert.match(requests[0].messages[0].content, /"reply"/)
+})
+
+test('错题同步的直接工具参数与包裹参数经过同一核算，额外结论和改数不能通过', async () => {
+  const content = '如果两边分别是 3 和 4，第三边可以等于 7 吗？为什么？'
+  const input = { mode: 'guide', messages: [{ role: 'user', content }] }
+  const call = async (args: unknown) => (await fixture(JSON.stringify(args)).service.discussLearning(input, false, 'wrong-question')).reply
+  const plan = { triangleSide: { sides: [3, 4], target: 7 } }
+  const checked = await call(plan)
+  assert.equal(checked, await call({ calculation: plan }))
+  assert.match(checked, /1 < 第三边 < 7/)
+  assert.match(checked, /不能围成三角形/)
+  assert.match(await call({ ...plan, reply: '能围成三角形。' }), /还没能核实/)
+  assert.match(await call({ triangleSide: { sides: [3, 5], target: 7 } }), /还没能核实/)
+})
+
+test('错题教练只给两边求范围时不用指定候选长度，也不接收模型自算的区间', async () => {
+  const content = '两边长为3和4，第三边的取值范围是多少？'
+  const input = { mode: 'guide', messages: [{ role: 'user', content }] }
+  const call = async (args: unknown) => (await fixture(JSON.stringify(args)).service.discussLearning(input, false, 'wrong-question')).reply
+  const plan = { triangleSide: { sides: [3, 4] } }
+  const reply = await call({ calculation: plan })
+  assert.match(reply, /1 < 第三边 < 7/)
+  assert.equal(await call(plan), reply)
+  assert.match(await call({ reply: '0 < 第三边 < 8' }), /还没能核实/)
+  assert.match(await call({ triangleSide: { sides: [3, 4], target: 7 } }), /还没能核实/)
+})
+
+test('同步算式修复仍只提交参数，切到语文不再要求解旧题', async () => {
+  const broken = fixture('{', '{"calculation":{"expressions":["1/(3/4)"]}}')
+  const input = { mode: 'guide', messages: [{ role: 'user', content: '求 3/4 的倒数' }] }
+  const fixed = await broken.service.discussLearning(input, false, 'wrong-question')
+  assert.match(fixed.reply, /\*\*4\/3\*\*/)
+  assert.equal(broken.requests.length, 2)
+  const repair = broken.requests[1].messages.at(-1).content
+  assert.match(repair, /calculation/)
+  assert.doesNotMatch(repair, /"reply"/)
+
+  const examples = '三个例子是行、长、重。'
+  const normal = fixture(JSON.stringify({ reply: examples }))
+  const originalAnswers = { title: '求 3+4 的和。', studentOriginalAnswer: '6', referenceAnswer: '7' }
+  const messages = [{ role: 'user', content: '原题资料：\n' + JSON.stringify(originalAnswers) },
+    { role: 'user', content: '刚才那题先不聊了，改聊语文，举三个多音字。' }]
+  const reply = await normal.service.discussLearning({ mode: 'guide', messages, originalAnswers }, false, 'wrong-question')
+  assert.equal(reply.reply, examples)
+  assert.match(normal.requests[0].messages[0].content, /"reply"/)
+})
+
+test('错题流式另问同一个量，先交运算参数，不发布自由讲解中的口算', async () => {
+  const originalAnswers = { title: '求 3 + 4 的和。', studentOriginalAnswer: '6', referenceAnswer: '7' }
+  const messages = [{ role: 'user', content: '原题资料：\n' + JSON.stringify(originalAnswers) },
+    { role: 'user', content: '求6的倒数' }]
+  for (const [response, expected] of [['@calculate{"expressions":["1/6"]}', '**1/6**'], ['6 的倒数是 1/7。', '还没能核实']]) {
+    const { service, requests } = fixture(response)
+    let visible = ''
+    for await (const delta of service.discussLearningStream({ targetKind: 'wrong-question', mode: 'guide', originalAnswers, messages })) {
+      visible += delta
+      assert.doesNotMatch(visible, /原答|@calculate|1\/7/)
+    }
+    assert.ok(visible.includes(expected), visible)
+    assert.equal(requests.length, 1)
+    assert.match(requests[0].messages[0].content, /不涉及运算时才直接输出/)
+  }
+})
+
+test('错题自然追问使用与普通对话相同的工具，核算前不发布模型数值', async () => {
+  const messages = [{ role: 'user', content: '请核对 3 + 4 等于多少。' }]
+  for (const [raw, expected] of [
+    ['@calculate{"expressions":["3+4"]}', '3 + 4 = **7**'],
+    ['3 + 4 = 6', '3 + 4 = **7**'],
+    ['答案是六。', '3 + 4 = **7**'],
+  ]) {
+    const { service, requests } = fixture(raw)
+    let response = ''
+    for await (const delta of service.discussLearningStream({ targetKind: 'wrong-question', mode: 'guide', messages })) {
+      assert.doesNotMatch(delta, /@calculate|= 6/)
+      response += delta
+    }
+    assert.ok(response.includes(expected), response)
+    assert.match(requests[0].messages[0].content, /@calculate/)
+  }
+})
 
 test('复杂题接受按实际推理组织的短标题，完整保留条件、步骤和结论', async () => {
   const content = '### 对应已知边角\n\n由 **AB=AC**、**BD=CE**，结合已知夹角相等，得到两组三角形全等。\n\n### 使用对应关系\n\n根据全等三角形对应边相等，得到所求线段相等。检查时仍需按顶点顺序对应，不能仅凭图形外观。'
