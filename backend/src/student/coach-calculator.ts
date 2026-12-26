@@ -6,15 +6,15 @@ import { calculatePhotoExpression } from './photo-study/photo-calculator'
 const unavailable = '这一步还没能核实。请把要计算的原始数据、算式和单位写完整，我再帮你核算。'
 const missingQuantity = '已知的是单价。要算总价，还需要对应的数量。请问购买数量是多少？'
 const operation = '引用页码、题号及解释含字母的恒等式请正常查书或讲解，不把编号和系数当成算式。题中的分数或算式若只是操作对象，必须列出完整运算。凡要得出、比较或核对数值（包括应用题、中文数字、换算、统计表和追问），必须调用 calculate。只列原始算式或原始数列，不口算，不填结果，不再用文字改写。缺条件时先问缺少的量，不把孤立的已知数当成算式，不猜测缺失的条件。只提示、留给学生计算、出练习及概念解释不提前作答。'
-const sideOperation = '根据最终问题选操作，不用中间步骤替代结论。用三段长度判断能否组成三角形，或已给两边询问第三边的可行性，必须用 triangleSide，不用 compare 或 expressions。原序照抄前两段 sides 和第三个数 target，工具计算完整范围及结论。'
+const sideOperation = '根据最终问题选操作，不用中间步骤替代结论。用三段长度判断能否组成三角形，或已知两边求第三边范围、判断可行性，必须用 triangleSide，不用 compare 或 expressions。按原序照抄两条已知边 sides。只求范围时不传 target，仅在题目给出具体第三边时照抄该数作为 target。'
 const select = operation + sideOperation + ' 计算时直接选择 calculate，图文合并时按配图工具约定提交同样的运算。禁止在普通文字里给计算结果或先写正文。'
   + '核对等式时原样传入等式。比较大小必须传 compare 的两个式子，禁止只求差。有单位必须填结果单位 unit，包括元、平方厘米等。无单位请省略 unit。按百分数显示时传完整原式和 percent:true。保留题意中的倍数，格式换算由工具完成，不在式中额外乘100。'
   + '统计只传 series 和 columns，不传 expressions。列全每组。逐项核对原题的排版要求并在参数中填写 table(表格)、title(指定的二级标题)、unit、places、findings(两条发现)、formula(平均值公式)，不能省略。'
 const schema = {
   type: 'object', additionalProperties: false, properties: {
     triangleSide: {
-      type: 'object', description: '三角形第三边可行性，按原题顺序提供已知两边、第三个数。',
-      additionalProperties: false, required: ['sides', 'target'], properties: {
+      type: 'object', description: '三角形第三边范围与可行性。按原顺序提供两边，给了候选长度才传 target。',
+      additionalProperties: false, required: ['sides'], properties: {
         sides: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } },
         target: { type: 'number' },
       },
@@ -43,7 +43,7 @@ const switchFields = ['percent', 'table', 'formula', 'findings', 'betweenFirst',
 const allowedMath = '0123456789.+-*/^%()[]√×÷−²³=<>!≤≥≠≈ '
 const marker = '@calculate'
 const protocol = [
-  sideOperation + '例如已知 8、12，问第三边能否大于 15，计算参数为 {"triangleSide":{"sides":[8,12],"target":15}}，所有参数都放在 triangleSide 内。',
+  sideOperation + '例如求范围传 {"triangleSide":{"sides":[8,12]}}。已知 8、12，问第三边能否大于 15，计算参数为 {"triangleSide":{"sides":[8,12],"target":15}}，所有参数都放在 triangleSide 内。',
   operation,
   '四则示例 {"expressions":["(12+8)/5"],"unit":"元"}。比较大小用 {"compare":["2/3","5/8"]}。核对等式传原式。输出百分比传完整原式和 percent:true，题目中的乘数照写，不额外乘100。',
   '统计示例 {"series":[{"name":"某组","values":[2,4,5]}],"columns":["min","max","mean","median"],"places":2,"unit":"米","table":true,"title":"指定标题原文","findings":true,"formula":true}。',
@@ -181,18 +181,90 @@ function decimal(value: string) {
   return value.startsWith('-') ? root.negated() : root
 }
 
-// The model selects the question being asked, never the bounds or verdict.
-function triangleSide(data: ReturnType<typeof material>, request: unknown, unit: unknown = '') {
-  if (!request || typeof request !== 'object' || Object.keys(request).length !== 2) return
-  const { sides, target } = request as Record<string, unknown>
-  if (!Array.isArray(sides) || sides.length !== 2) return
+// A chain such as 1 < 2x + 3 < 7 has one constraint per adjacent pair.
+// Each boundary belongs to its own constraint, including reversed notation.
+function inequalities(expression: string) {
+  const pairs: { left: string; op: string; right: string }[] = []
+  let left = '', op = '', start = 0
+  for (let i = 0; i <= expression.length; i++) {
+    if (i < expression.length && !'<>≤≥'.includes(expression[i])) continue
+    const right = expression.slice(start, i)
+    if (op) pairs.push({ left, op, right })
+    left = right
+    op = expression[i]
+    start = i + 1
+  }
+  return pairs
+}
+
+// Split sums of constants and first-degree terms only. Coefficients,
+// transposition and division all use the same exact calculator as arithmetic.
+function solveLinearBounds(expression: string, brief: boolean) {
+  const pairs = inequalities(expression)
+  if (!pairs.length || pairs.length > 2 || expression.length > 256) return
+  const letters = new Set([...expression].filter(c => c.toLowerCase() !== c.toUpperCase()))
+  if (letters.size !== 1) return
+  const [x] = letters
+  function terms(input: string) {
+    let start = 0, coefficients = '', constants = ''
+    for (let i = 1; i <= input.length; i++) {
+      if (i < input.length && !'+-'.includes(input[i])) continue
+      const part = input.slice(start, i), variable = part.endsWith(x)
+      const sign = '+-'.includes(part[0]) ? part[0] : '+'
+      let digits = part.slice('+-'.includes(part[0]) ? 1 : 0, variable ? -1 : undefined)
+      if (variable && !digits) digits = '1'
+      if (!digits || [...digits].some(c => !'0123456789.'.includes(c))) return
+      if (variable) coefficients += sign + digits
+      else constants += sign + digits
+      start = i
+    }
+    return input ? { a: coefficients || '0', b: constants || '0' } : undefined
+  }
+  const value = (s: string) => calculatePhotoExpression(s)?.values[0]
+  const flip = (op: string) => '><≥≤'['<>≤≥'.indexOf(op)]
+  const steps: string[] = []
+  let lower = '', upper = '', last = ''
+  for (const { left, right, op } of pairs) {
+    const lhs = terms(left), rhs = terms(right)
+    if (!lhs || !rhs) return
+    const a = value('(' + lhs.a + ')-(' + rhs.a + ')')
+    const b = value('(' + rhs.b + ')-(' + lhs.b + ')')
+    if (!a || a === '0' || !b) return
+    const limit = value('(' + b + ')/(' + a + ')')
+    if (!limit) return
+    const negative = a.startsWith('-')
+    const sign = negative ? flip(op) : op
+    const coefficient = a === '1' ? '' : a === '-1' ? '-' : a
+    const moved = coefficient + x + op + b
+    last = x + sign + limit
+    if ('>≥'.includes(sign)) lower = limit + flip(sign)
+    else upper = sign + limit
+    const divide = negative ? '，两边同除以负数 $' + a + '$，不等号反向' : '，两边同除以 $' + a + '$，不等号方向不变'
+    steps.push('$' + left + op + right + '$ 移项合并得 $' + moved + '$' + (a === '1' ? '' : divide + '，得到 $' + last + '$') + '。')
+  }
+  if (pairs.length === 2 && (!lower || !upper || !calculatePhotoExpression(lower.slice(0, -1) + '<' + upper.slice(1))?.valid)) return
+  const solution = pairs.length === 2 ? lower + x + upper : last
+  return (brief ? '' : steps.join('\n\n') + '\n\n') + '**解集**　$' + solution + '$'
+}
+
+function sideMeasurements(data: ReturnType<typeof material>) {
   // Counts, ordinals and the name of a shape describe the problem.
   // The remaining measurements keep their written order in either script.
-  const lengths = data.nums.filter(n => {
+  return data.nums.filter(n => {
     const suffix = data.source.slice(n.end).trimStart()
     return !['边', '角形', '条', '根', '段', '个', '道题'].some(word => suffix.startsWith(word))
   })
-  if (lengths.length !== 3 || [...sides, target].some((n, i) => typeof n !== 'number' || !lengths[i].value.eq(n))
+}
+
+// The model selects the question being asked, never the bounds or verdict.
+function triangleSide(data: ReturnType<typeof material>, request: unknown, unit: unknown = '') {
+  if (!request || typeof request !== 'object' || Object.keys(request).some(k => k !== 'sides' && k !== 'target')) return
+  const { sides, target } = request as Record<string, unknown>
+  if (!Array.isArray(sides) || sides.length !== 2) return
+  const lengths = sideMeasurements(data)
+  const supplied = target === undefined ? sides : [...sides, target]
+  if (lengths.length < supplied.length || lengths.length > 3
+    || supplied.some((n, i) => typeof n !== 'number' || !lengths[i].value.eq(n))
     || !inputLabel(unit, data.source, 8)
     || lengths.some(n => !n.value.isPositive() || n.value.isZero() || n.value.gte(1e10) || n.value.dp() > 8)) return
   const label = readingUnit(data.source, lengths.map(n => [n]), unit)
@@ -202,15 +274,20 @@ function triangleSide(data: ReturnType<typeof material>, request: unknown, unit:
   const high = calculatePhotoExpression(a + '+' + b)
   if (!low || !high) return
   const lower = low.values[0], upper = high.values[0]
+  const form = inequalities(symbolicRelation(data.source) ?? '')
+  const middle = form.length === 2 ? form[0].right : ''
+  const side = middle.length === 1 && middle.toLowerCase() !== middle.toUpperCase() ? middle : '第三边'
+  const interval = (side === '第三边' ? '' : '设第三边为 ' + side + '。') + '三角形的第三边要大于另外两边之差的绝对值，小于它们的和。'
+    + '\n\n|' + a + ' − ' + b + '| = ' + lower + '，' + a + ' + ' + b + ' = ' + upper + '。'
+    + '\n\n所以 **' + lower + ' < ' + side + ' < ' + upper + '**' + (label ? '（' + label + '）' : '') + '。'
+  if (!limit) return interval
   // State the entire feasible relation, independent of how the model
   // interpreted the learner's comparison or phrased the yes/no question.
   const straight = limit.eq(lower) || limit.eq(upper)
   const conclusion = limit.gte(upper) ? '第三边一定小于 ' + limit + '，不可以等于或大于 ' + limit
     : limit.lte(lower) ? '第三边一定大于 ' + limit + '，不可以等于或小于 ' + limit
     : '第三边可以取 ' + limit + '，在允许范围内也可以比它大或小'
-  return '**' + conclusion + '。**三角形的第三边要大于另外两边之差的绝对值，小于它们的和。'
-    + '\n\n|' + a + ' − ' + b + '| = ' + lower + '，' + a + ' + ' + b + ' = ' + upper + '。'
-    + '\n\n所以 **' + lower + ' < 第三边 < ' + upper + '**' + (label ? '（' + label + '）' : '') + '。'
+  return '**' + conclusion + '。**' + interval
     + (straight ? '取 ' + limit + ' 时三个顶点共线，不能围成三角形。' : '')
 }
 
@@ -369,6 +446,16 @@ function linearCoefficients(side: string, variable: string) {
   return terms
 }
 
+// Parentheses enclosing a whole relation or a prose aside do not
+// belong to either operand. Keep the balanced groups inside each term.
+function relationTerm(term: string) {
+  let depth = 0
+  for (const c of term) depth += c === '(' ? 1 : c === ')' ? -1 : 0
+  while (depth > 0 && term.startsWith('(')) { term = term.slice(1).trimStart(); depth-- }
+  while (depth < 0 && term.endsWith(')')) { term = term.slice(0, -1).trimEnd(); depth++ }
+  return term
+}
+
 // In an explanation the algebra may stay symbolic. Check each complete
 // numeric link, including the last two sides of x = 3 + 4 = 7. Never
 // evaluate a substring of a term containing a variable, such as 2x + 3.
@@ -393,7 +480,7 @@ function verifiedNumericWork(text: string, equation: string) {
     .replaceAll('^{2}', '^2').replaceAll('^{3}', '^3')
   const samples = ['0', '1', '-1', '2']
   const [unknown] = variables
-  const expansions = variables.size === 1 && !singleSide
+  const expansions = variables.size === 1 && !singleSide && !inequalities(equation).length
     && samples.every(v => substitution(unknown, v) === true) ? new Map<string, Set<string>>() : undefined
   const relations = '=<>≤≥≠≈'
   const operators = relations + '+-*/×÷−^·⋅∙'
@@ -402,12 +489,17 @@ function verifiedNumericWork(text: string, equation: string) {
   const mathSpace = (token: string, at: number, line: string) => {
     const left = line.slice(0, at).trimEnd().at(-1)
     const right = line.slice(at + token.length).trimStart()[0]
+    // A complete TeX run in a parenthetical aside starts a new claim.
+    // The number immediately before the aside is not its coefficient.
+    if (token === '$' && (left === '(' || right === ')')) return '\n'
     return left && (operators + '([{').includes(left) || right && (operators + ')]}').includes(right) ? ' ' : '\n'
   }
   const lines = stripMathStyling(text).replaceAll('²', '^2').replaceAll('³', '^3').normalize('NFKC')
     .replaceAll('**', '').replaceAll('\\(', '$').replaceAll('\\)', '$')
     .replaceAll('\\times', '×').replaceAll('\\cdot', '×').replaceAll('\\div', '÷')
     .replaceAll('\\[', () => '$$').replaceAll('\\]', () => '$$').replaceAll('&', ' ')
+    .replaceAll('\\left', '').replaceAll('\\right', '').replaceAll('\\leq', '≤').replaceAll('\\geq', '≥')
+    .replaceAll('\\le ', '≤').replaceAll('\\ge ', '≥')
     .replaceAll('\\approx', '≈').replaceAll('<=', '≤').replaceAll('>=', '≥').replaceAll('!=', '≠')
     .replaceAll('\\qquad', mathSpace).replaceAll('\\quad', mathSpace)
     .replaceAll('\\,', ' ').replaceAll('\\;', ' ').replaceAll('\\!', ' ').replaceAll('\\:', ' ')
@@ -447,7 +539,7 @@ function verifiedNumericWork(text: string, equation: string) {
       term += c
       continue
     }
-    term = term.trim()
+    term = relationTerm(term.trim())
     if (term.endsWith('.')) term = term.slice(0, -1)
     if (op && scalar(left) && scalar(term) && !calculatePhotoExpression(left + op + term)?.valid) return false
     if (op === '=' && variables.size === 1) {
@@ -545,8 +637,14 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   // is not evidence of a calculation. The tool is offered for prose too.
   const digits = current.nums.filter(n => !n.han).length
   const numeric = digits > 0 || new Set(current.nums.filter(n => n.value.abs().gt(2)).map(n => n.value.toString())).size > 1
-  const equation = !current.direct && !current.rows.length ? symbolicRelation(current.source) : undefined
+  const fragment = !current.direct && !current.rows.length ? symbolicRelation(current.source) : undefined
+  // A requested output form or constraint can be just one part of a word
+  // problem. Keep all quantities available to the tool in that case.
+  const equation = fragment && readings(fragment, false).length >= digits
+    && !(current.source.includes('边') && sideMeasurements(current).some(n => n.han))
+    ? fragment : undefined
   const symbolic = !!equation
+  const linear = !hidden && equation ? solveLinearBounds(equation, ['只要', '只给', '不用解释', '不要过程'].some(t => question.includes(t))) : undefined
   const contextOnly = symbolic || (!current.direct && !current.rows.length && current.reference && !current.nums.length)
   // A number in a new problem is an operand, even if it happens to be the
   // learner's previous answer. Only a reference can bind it to the old work.
@@ -603,6 +701,7 @@ export function coachCalculator(question: string, previous?: string, cited = fal
   const render = (raw: string) => {
     try {
       if (hidden) return hiddenReply
+      if (linear) return linear
       if (current.direct?.undefinedDivision) return undefinedDivision
       if (raw.length > 8192) return unavailable
       const plan = JSON.parse(raw)
@@ -706,6 +805,7 @@ export function coachCalculator(question: string, previous?: string, cited = fal
         && !current.literals.has(n.value.abs().toString())) || [...text].some(c => '=＝<>≤≥≈'.includes(c))) return hiddenReply
       return text
     }
+    if (linear) return linear
     if (symbolic) return verifiedNumericWork(text, equation) ? text : unavailable
     if (current.direct?.undefinedDivision) return undefinedDivision
     if (priorExpression) return render(JSON.stringify({ previous: true, expressions: [priorExpression] }))
@@ -783,10 +883,13 @@ export function coachCalculator(question: string, previous?: string, cited = fal
     }
     return raw
   }
+  const algebraGuidance = symbolic && !hidden
+    ? '请正常讲解代数式。解方程、解不等式、展开和因式分解均为明确的求解请求。允许给出答案且学生未要求带练、提示或自己尝试时，直接写清解题过程和最终答案，不要只反问或留空。只要结果时按要求精简。分解或展开时用等号连接原式与结果。解不等式时写出含未知数的解集，代入检验时写出符合实际的比较关系。计算数值、合并同类项系数时分别写出单独、完整的纯数值等式，供计算工具核对。' : undefined
   return {
     name: 'calculate' as const, description: hidden ? '本轮只提供提示或未作答练习，不提供计算结果。'
-      : symbolic ? '请正常讲解代数式。计算具体的数值、合并同类项的系数时分别写出单独、完整的纯数值等式。“解方程”是明确要求完整解答。本轮允许且学生没有要求带练、提示或自己尝试时，一次给出解、解题过程和验算，不反问学生或留空。用不含字母的等式代入验算，供计算工具核对。' : select + groups, parameters, render,
-    guidance: plain + groups + finalCheck, jsonGuidance: jsonGuidance + groups,
+      : algebraGuidance ?? select + groups, parameters, render,
+    answerOptions: canCalculate ? { calculationGuidance: plain + groups + finalCheck } : algebraGuidance ? { algebraGuidance } : {},
+    jsonGuidance: jsonGuidance + groups,
     // A reference to a past exercise is not a request to solve it again.
     calculationOnly: canCalculate && (currentOperation || current.percentage && numeric) ? calculationOnly + groups : undefined,
     required, hold, hidden, terminal, canCalculate, checkText,

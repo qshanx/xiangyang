@@ -1092,7 +1092,7 @@ export class StudentService {
           // A saved version still bounds the session; it is not an opt-in to replace student coaching.
           dto[turnProgress]?.('coach')
           const result = await this.llm.answerWithGatewayModelStream(modelQuestion, chunks, model.modelAlias, model.maxTokens, {
-            ...(calculator?.canCalculate ? { calculationGuidance: calculator.guidance } : {}),
+            ...calculator?.answerOptions,
             ...(presentation ? { presentation } : {}),
             ...(presentation || promptOptions.conversationBackground !== undefined ? { conversationBackground: promptOptions.conversationBackground,
               projectInstruction: promptOptions.projectInstruction } : {}),
@@ -1261,7 +1261,7 @@ export class StudentService {
 
     // Phase26-B: 非流式路径也解析附件内容
     const calculator = conversationTurn.articleFocused || conversationTurn.pageEvidence ? undefined : turnCalculator(dto, historyMessages, selectedKbIds.length > 0)
-    if (calculator?.canCalculate) conversationTurn.options.calculationGuidance = calculator.guidance
+    if (calculator) Object.assign(conversationTurn.options, calculator.answerOptions)
     let llmQuestion = dto.content
     if (dto.attachments && dto.attachments.length > 0) {
       try {
@@ -3520,7 +3520,7 @@ async *streamMessage(
     } else if (activeModelId) {
       if (textbookOpening) yield { type: 'text_delta', text: textbookOpening }
       const calculator = turnCalculator(dto, options.historyMessages, fixedTextbookEvidence || selectedKbIds.length > 0)
-      if (calculator?.canCalculate) options.calculationGuidance = calculator.guidance
+      if (calculator) Object.assign(options, calculator.answerOptions)
       let pendingCalculation = false
       const replyFilter = () => {
         const citation = triangleRuleScoped ? singleRuleTextFilter() : undefined

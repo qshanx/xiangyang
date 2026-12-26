@@ -1243,6 +1243,24 @@ test('计算请求绑定原式，四则、分数、比较、根式、百分比�
   }
 })
 
+test('兼容入口对解不等式保留代数讲解和数值核验，提示请求不添加完整解答要求', async () => {
+  const content = '解不等式 2x+3>7'
+  const answer = '两边同时减 3 得 $2x>4$，所以 $x>2$。'
+  for (const stream of [false, true]) {
+    const f = createFixture()
+    f.setModelReply(answer)
+    if (stream) {
+      for await (const _event of f.service.streamMessage(41, 8, '测试', { content })) { /* consume */ }
+    } else await f.service.sendMessage(41, 8, { content })
+    assert.ok(f.messages.at(-1).content.endsWith('$x>2$'))
+    assert.match(f.calls[0].options.algebraGuidance, /解不等式/)
+    assert.equal(f.calls[0].options.calculationGuidance, undefined)
+  }
+  const hint = coachCalculator(content + '，只给我提示，不要告诉我结果。')
+  assert.equal(hint.answerOptions.algebraGuidance, undefined)
+  assert.doesNotMatch(hint.checkText('所以 x>2。'), /x>2/)
+})
+
 test('引用教材的兼容流仍提供计算工具，中文分数从原式核算且不把书页当作结果', async () => {
   const f = createFixture(true)
   f.setModelReply('二分之一加三分之一是七分之五。')

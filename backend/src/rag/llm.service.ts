@@ -59,6 +59,7 @@ export interface AnswerOptions {
   /** 未选教材时保持普通对话，只有明确请求的学习或批改任务使用对应指引。 */
   rawConversation?: boolean
   calculationGuidance?: string
+  algebraGuidance?: string
   /** Formal coach turns without textbooks may still request the client rendering protocol. */
   richContentOutput?: boolean
   conversationBackground?: string
@@ -1020,7 +1021,7 @@ export class LlmService {
       const routing = settings?.calculationGuidance && !settings.coachCheckUntil
         ? '【当前输出协议】你是学习教练的工具调用端。先判断此轮是否计算，包含分数比较、折扣、应用题、换算、统计和口算。若需要计算，所有示范讲解和排版规则均由下游计算工具负责，本轮只输出 @calculate 加一份 JSON，不输出教学文字。非计算请求才使用下面的教学格式。' : ''
       return [routing, prompt, coachQuestionOutputEnabled(settings) ? AI_COACH_INTERACTIVE_QUESTION_PROMPT : '',
-        settings?.calculationGuidance].filter(Boolean).join('\n\n')
+        settings?.calculationGuidance, settings?.algebraGuidance].filter(Boolean).join('\n\n')
     }
     const plan = options?.presentation
     if (!route || !plan?.componentVersion || (options?.rawConversation && !options.richContentOutput)) return assemble(options)

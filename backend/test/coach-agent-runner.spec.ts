@@ -146,6 +146,63 @@ test('展开式中的乘积与常数也经数值代入核验，不把待解方�
   assert.equal(solve.checkText('x^2=2x，所以 x=0 或 x=2。'), 'x^2=2x，所以 x=0 或 x=2。')
 })
 
+test('无等号的代数式仍核验展开和系数，保留数字运算和单位', () => {
+  for (const q of ['将 x^2-14x+49 因式分解', '分解因式 $x^{2} - 14x + 49$', 'x²−14x+49 怎么分解？']) {
+    const c = coachCalculator(q)
+    const factor = 'x^2-14x+49=(x-7)^2'
+    assert.equal(c.checkText(factor), factor, q)
+    assert.match(c.checkText('x^2-14x+49=(x-6)^2'), /还没能核实/)
+    assert.match(c.checkText('7×7=48。' + factor), /还没能核实/)
+    assert.equal(c.canCalculate, false)
+  }
+  const expanded = coachCalculator('展开 (x+4)^2')
+  assert.match(expanded.checkText('(x+4)^2=x^2+9x+16'), /还没能核实/)
+  assert.equal(coachCalculator('3m 和 4m 相加是多少米？').canCalculate, true)
+  assert.equal(coachCalculator('A 组 2、4，B 组 3、5，分别求平均数').canCalculate, true)
+  assert.equal(coachCalculator('Unit 8 每本 13 元，买 9 本多少钱？', undefined, true).canCalculate, true)
+  assert.equal(coachCalculator('7/9 和 5/6 谁大？').canCalculate, true)
+})
+
+test('一元一次不等式由原式移项、除法和比较求解，不沿用模型写的数字或验算', () => {
+  for (const [question, solution, sign] of [
+    ['解不等式 2x+3>7', 'x>2', '方向不变'],
+    ['解不等式 7<2x+3', 'x>2', '反向'],
+    ['解不等式 7−2x ≥ 3', 'x≤2', '反向'],
+    ['解 7 - 2x <= 3', 'x≥2', '反向'],
+    ['解不等式 1<2x+3<7', '-1<x<2', '反向'],
+    ['解 1≤2x+3<7', '-1≤x<2', '反向'],
+    ['解 3x+1>2', 'x>1/3', '方向不变'],
+    ['解 3x+5<5x+1', 'x>2', '反向'],
+  ]) {
+    const c = coachCalculator(question)
+    const reply = c.checkText(solution)
+    assert.ok(reply.endsWith('$' + solution + '$'), question + reply)
+    assert.ok(reply.includes(sign), question + reply)
+    for (const raw of ['x>3', '求解不等式要先移项，你试试看？', '7-3=5，所以 x<2。',
+      '**第二步：两边同时除以 2**（$2>0$，不等号方向不变）\n\n$$x>2$$',
+      '取 $x=1$，左边 $2\\times1+3=5>7$，不成立，符合 $x>2$ 的范围。',
+      '取 $x=3$，左边 $7-6=1$，不满足 $1\\ge 3$，与解集一致。']) {
+      assert.equal(c.checkText(raw), reply)
+    }
+  }
+  const hint = coachCalculator('解不等式 2x+3>7，只给提示，不要说答案。')
+  assert.doesNotMatch(hint.checkText('x>2'), /解集|x>2/)
+  assert.doesNotMatch(coachCalculator('解不等式 2x+3>7，只要答案').checkText('x>2'), /移项/)
+  assert.doesNotMatch(coachCalculator('解不等式 x^2>4').checkText('先看二次项。'), /移项合并/)
+})
+
+test('应用题内的符号片段不能屏蔽题面数量或启用纯代数回答', () => {
+  const c = coachCalculator('三角形两边长为3和4，第三边 x 能否满足 x>7？')
+  assert.ok(c.canCalculate)
+  assert.match(c.checkText('可以，第三边能大于7。'), /还没能核实/)
+  assert.match(c.render('{"triangleSide":{"sides":[3,4],"target":7}}'), /共线/)
+  for (const question of ['三角形两边长为3和4，用 a<x<b 表示第三边 x 的范围。', '三角形两边长为三和四，用 a<x<b 表示第三边 x 的范围。']) {
+    const tool = coachCalculator(question)
+    assert.ok(tool.canCalculate)
+    assert.match(tool.render('{"triangleSide":{"sides":[3,4]}}'), /1 < x < 7/)
+  }
+})
+
 test('解方程时单侧变量不参与纯数字运算，独立数值步骤仍须核实', () => {
   for (const question of ['解方程 2x+3=7', '解方程 7=2x+3', '解方程 2x=4', '2×x + 3 = 7，求 x']) {
     const c = coachCalculator(question)
@@ -748,6 +805,22 @@ test('配图中的模型文字在流出和保存前核算，图形的参数与�
   const plain = await run('illustrate_context', image)
   assert.equal(plain.content, image.explanation)
   assert.ok(plain.illustration)
+})
+
+test('只给两边时工具计算开区间，不补第三个数，也不遗漏原题给出的候选', () => {
+  const range = coachCalculator('两边长为3和4，第三边的取值范围是多少？')
+  const plan = '{"triangleSide":{"sides":[3,4]}}'
+  const output = range.render(plan)
+  assert.match(output, /1 < 第三边 < 7/)
+  assert.doesNotMatch(output, /共线|可以取|不可以等于/)
+  assert.deepEqual((range.parameters.properties.triangleSide as { required: string[] }).required, ['sides'])
+  for (const args of [{ sides: [4, 3] }, { sides: [3, 5] }, { sides: [3, 4], target: 5 }, { sides: [3, 4], other: true }]) {
+    assert.match(range.render(JSON.stringify({ triangleSide: args })), /还没能核实/)
+  }
+  assert.match(coachCalculator('两边长3和4，第三边能取7吗？').render(plan), /共线/)
+  assert.match(coachCalculator('两边长3米和4厘米，第三边的范围？').render(plan), /还没能核实/)
+  const same = coachCalculator('三角形两条边长分别为五厘米、5厘米，求第三边的范围。')
+  assert.match(same.render('{"triangleSide":{"sides":[5,5]}}'), /0 < 第三边 < 10.*厘米/)
 })
 
 test('三角形边长按数值绑定，计数、序号和图形名不能挤占操作数', () => {

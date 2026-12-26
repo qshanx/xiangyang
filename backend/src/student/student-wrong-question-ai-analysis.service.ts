@@ -1804,6 +1804,7 @@ export class StudentWrongQuestionAiAnalysisService {
     const calculator = wrongQuestion && (isGuide || input.mode === 'explain') && !checkedGuide && !hintOnly && last.role === 'user'
       && !text.trimStart().startsWith('{') && !requestsCoachHint(input.mode, text) && !coachStepRule(text, messages.slice(0, -1), true)
       ? coachCalculator(text, typeof prior === 'string' ? prior : undefined, false, input.originalAnswers) : undefined
+    if (visible !== 'agent' && calculator?.answerOptions.algebraGuidance) instructions.push(calculator.answerOptions.algebraGuidance)
     return { isGuide, hintOnly, plan, instruction: instructions.join('\n'), messages, answerNote, calculator }
   }
 
@@ -1949,7 +1950,7 @@ export class StudentWrongQuestionAiAnalysisService {
         const arithmetic = (!photoStudyOfficialOnly || input.targetKind === 'wrong-question') && !briefAcknowledgement ? calculator : undefined
         const filter = arithmetic?.filter()
         const prompt = [{ role: 'system' as const, content: identity + withComponentRules(system, extra) + (calculation?.instruction || '')
-          + (arithmetic?.canCalculate ? '\n' + arithmetic.guidance : '') }, ...withOriginalAnswerNote(messages, answerNote)]
+          + (arithmetic?.answerOptions.calculationGuidance ? '\n' + arithmetic.answerOptions.calculationGuidance : '') }, ...withOriginalAnswerNote(messages, answerNote)]
         if (check && (!extra || hasImages)) throw new WrongQuestionAnalysisUnavailableError('验收仅限文字讲解')
         const stream = check ? this.requests.stream({ model, messages: prompt, maxTokens, temperature: 0.3, purpose: 'guidance',
           signal, streamTiming, coachCheck: { expectedRouteRevision: check.expectedRouteRevision, coachCheckUntil: check.coachCheckUntil } })

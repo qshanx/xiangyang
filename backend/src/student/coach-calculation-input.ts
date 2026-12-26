@@ -116,27 +116,33 @@ export function calculationInput(source: string, textbook = false) {
   return { nums, places, reference, math, percentage }
 }
 
-// A symbolic relation uses variables as operands. Never feed its coefficients
-// to the arithmetic tool as if they were a stand-alone numeric statement.
+// A variable may occur in a bare expression, an equation or an inequality.
+// Keep coefficients inside their mathematical span, outside numeric operands.
 export function symbolicRelation(source: string) {
-  source = [...source].filter(c => c.trim()).join('')
-  const eq = source.indexOf('=')
-  if (eq <= 0) return
+  const math = [...source].filter(c => c.trim()).join('')
+    .replaceAll('^{2}', '^2').replaceAll('^{3}', '^3').replaceAll('−', '-')
+    .replaceAll('<=', '≤').replaceAll('>=', '≥')
+    .replaceAll('\\leq', '≤').replaceAll('\\geq', '≥')
   const letter = (c: string) => !!c && c.toLowerCase() !== c.toUpperCase()
-  // Restrict the relation to the two mathematical operands. A variable
-  // can occur on either side, and need not be present on both.
-  const operand = (i: number) => {
-    const c = source[i]
-    if (!c) return false
-    if (digit(c) || '.+-*/^()×÷−'.includes(c)) return true
-    return letter(c) && !letter(source[i - 1]) && !letter(source[i + 1])
-      && !(digit(source[i - 1]) && units.includes(c) && !source.includes('方程'))
+  const relations = '=<>≤≥'
+  let start = 0, variable = false, expression: string | undefined
+  for (let i = 0; i <= math.length; i++) {
+    const c = math[i]
+    if (digit(c) || '.+-*/^()×÷'.includes(c) || relations.includes(c)) continue
+    if (letter(c) && !letter(math[i - 1]) && !letter(math[i + 1])
+      && !(digit(math[i - 1]) && units.includes(c) && !source.includes('方程'))) {
+      variable = true
+      continue
+    }
+    if (variable) {
+      const span = math.slice(start, i)
+      if ([...span].some(s => relations.includes(s))) return span
+      if ([...span].some(s => '+-*/^×÷'.includes(s)) && (!expression || span.length > expression.length)) expression = span
+    }
+    start = i + 1
+    variable = false
   }
-  let start = eq, end = eq + 1
-  while (operand(start - 1)) start--
-  while (operand(end)) end++
-  const relation = source.slice(start, end)
-  if ([...relation].some(letter)) return relation
+  return expression
 }
 
 export function seriesIn(text: string, tokens: Reading[]) {

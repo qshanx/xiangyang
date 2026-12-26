@@ -42,6 +42,7 @@ test('错题同步计算只请求完整算式，拒收绕过计算工具的口�
   const { service, requests } = fixture(JSON.stringify({ reply: '先看等号两边的结构。' }))
   const input = { mode: 'guide', messages: [{ role: 'user', content: '为什么 x^2-14x+49=(x-7)^2？' }] }
   assert.equal((await service.discussLearning(input, false, 'wrong-question')).reply, '先看等号两边的结构。')
+  assert.match(requests[0].messages[0].content, /解不等式/)
   assert.match(requests[0].messages[0].content, /"reply"/)
 })
 
@@ -56,6 +57,18 @@ test('错题同步的直接工具参数与包裹参数经过同一核算，额�
   assert.match(checked, /不能围成三角形/)
   assert.match(await call({ ...plan, reply: '能围成三角形。' }), /还没能核实/)
   assert.match(await call({ triangleSide: { sides: [3, 5], target: 7 } }), /还没能核实/)
+})
+
+test('错题教练只给两边求范围时不用指定候选长度，也不接收模型自算的区间', async () => {
+  const content = '两边长为3和4，第三边的取值范围是多少？'
+  const input = { mode: 'guide', messages: [{ role: 'user', content }] }
+  const call = async (args: unknown) => (await fixture(JSON.stringify(args)).service.discussLearning(input, false, 'wrong-question')).reply
+  const plan = { triangleSide: { sides: [3, 4] } }
+  const reply = await call({ calculation: plan })
+  assert.match(reply, /1 < 第三边 < 7/)
+  assert.equal(await call(plan), reply)
+  assert.match(await call({ reply: '0 < 第三边 < 8' }), /还没能核实/)
+  assert.match(await call({ triangleSide: { sides: [3, 4], target: 7 } }), /还没能核实/)
 })
 
 test('同步算式修复仍只提交参数，切到语文不再要求解旧题', async () => {
