@@ -20,4 +20,21 @@
 | 保存与权限 | 各适用入口到最终写入处是否一致？是否同时验证角色与目标资源、保留显式选择，并在依赖变化后重算受影响的结果？ | 004、005、010、012 |
 | AI 上下文 | 实际请求是否符合本轮目标？切题后会不会沿用旧答案？超时判断能否区分有效输出、空心跳和停滞？ | 008、014 |
 | 发布 | 同一版本的真实归档能否解包、构建并成功执行交付命令？ | 009 |
-| 测试环境与复用 | 版本、依赖和启动环境是否正确？重跑前是否核对输入变化和缓存依据？ | [015](docs/agents/pr-review-lessons-evidence.md#lesson-015)、[016](docs/agents/pr-review-lessons-evidence.md#lesson-016)（候选） |
+| 测试环境与复用 | 版本、依赖和启动环境是否正确？测试库迁移和模块加载器是否同步？ | 015、016、025 |
+
+**先确认测试跑在预期环境里。** 环境故障与业务失败分开定位。[LESSON-015 · 候选](docs/agents/pr-review-lessons-evidence.md#lesson-015)
+
+**重跑前先看哪些输入变了。** 保留首次日志并核对复用依据。[LESSON-016 · 候选](docs/agents/pr-review-lessons-evidence.md#lesson-016)
+
+## 最近的工程错题（候选）
+
+- [017 · 证据不足只限制依赖它的动作](docs/agents/pr-review-lessons-evidence.md#lesson-017)　对照空参考、无效非空参考和缺题面三组输入。完整题面可依规进入辅导，缺必要原文先补拍，不能编造。
+- [018 · 保留首答事实与回执归属](docs/agents/pr-review-lessons-evidence.md#lesson-018)　同题提交两次，中间断线重试并重进，按题、轮次和请求回读答案、反馈与首次受理时间。旧记录缺时间就保留未知。
+- [019 · 数值、单位与量纲一起判](docs/agents/pr-review-lessons-evidence.md#lesson-019)　对照 5 米每秒、18 千米每小时和 5 千米每小时，区分题目指定单位与可等值换算。核对判分与完成资格。
+- [020 · 发布学习结果时核对逐题事实](docs/agents/pr-review-lessons-evidence.md#lesson-020)　以冻结卷、提交答案和最终评分逐题回读，包括满分题。再公布一次核对没有重复记录。
+- [021 · 来源卡必须支持当前结论](docs/agents/pr-review-lessons-evidence.md#lesson-021)　比较教材没写、教材证明否定结论、原文直接引语三类回答，分别核对正文、来源页及刷新结果。禁止按一个否定词删除全部来源。
+- [022 · 过期重框也要更新实际题图](docs/agents/pr-review-lessons-evidence.md#lesson-022)　在过期批次扩大框选并重进，核对预览、原答和题卡身份。配图仍无法确认时继续待核对。
+- [023 · 校验既要拦错也要允许正确追问](docs/agents/pr-review-lessons-evidence.md#lesson-023)　同一会话依次试改一边、再改另一边、回到原题；每轮分别验算、检查有无回复及保存次数。另用错单位和旧条件作反例。
+- [024 · 工具只覆盖部分要求时单验剩余部分](docs/agents/pr-review-lessons-evidence.md#lesson-024)　同一数据分别要求基础表、附加列、只给提示。逐列独立验算，核对工具未处理的部分和刷新后的结论。
+- [025 · 测试夹具要跟上运行依赖](docs/agents/pr-review-lessons-evidence.md#lesson-025)　分别执行真实路由守卫与从历史库升级的报告用例，检查模块接线及迁移清单。不要为了变绿而降低行为断言。
+- [026 · 空流、未判定和答错要分别验证](docs/agents/pr-review-lessons-evidence.md#lesson-026)　对照条件完备且唯一、条件不足、服务空流三种输入。检查失败阶段、首答是否保留及允许的恢复操作。
