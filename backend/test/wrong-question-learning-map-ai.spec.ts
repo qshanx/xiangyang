@@ -1896,6 +1896,22 @@ test('#1591 追问中的整数倍数和因数用商核对，不能误作两个�
   assert.ok(follow.issue('8是4的倍数，6/8-1/8=7/8。'))
 })
 
+test('#1591 追问结果的中文括注与隐式乘法分开，括注内的算式和比较仍要核对', () => {
+  const changed = photoCalculationReview({ title: stickProblem }, '把第一根改成5厘米能围成吗？')
+  const recap = '4+5=9>7，能围成三角形。和原来的 3、4、7 相比，短边之和从 $3+4=7$（等于最长边，不行）变成了 $4+5=9$（大于最长边，可以）。'
+  assert.equal(changed.issue(recap), undefined)
+  assert.ok(changed.issue(recap.replace('等于最长边', '大于最长边')))
+  assert.ok(changed.issue(recap.replace('大于最长边', '小于最长边')))
+  assert.ok(changed.issue(recap.replace('3+4=7', '3+4=6')))
+  const price = photoCalculationReview({ title: '每本8元，买5本要多少钱？' }, '改成买7本呢？')
+  assert.equal(price.issue('8×7=56（原来买5本，现在买7本）。'), undefined)
+  assert.equal(price.issue('8×7=56(单价没变，数量增加)。'), undefined)
+  assert.ok(price.issue('8×7=54（原来买5本，现在买7本）。'))
+  assert.ok(price.issue('8×7=56（核对原价，8×5=41）。'))
+  assert.equal(price.issue('8(5+2)=56（元）。'), undefined)
+  assert.ok(price.issue('8(5+2)=54（元）。'))
+})
+
 test('#1591 追问只修正当轮，保留真实问题和计算审查，不要求重答原题各问', async () => {
   const title = '一支笔单价8元，买5支要多少钱？'
   const ask = '改成7支，比原来多花多少钱？'

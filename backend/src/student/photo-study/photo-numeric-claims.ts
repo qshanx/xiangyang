@@ -121,7 +121,8 @@ export function numericText(text: string) {
     // Separate prose and counts from a displayed equality. Preserve
     // parentheses that group arithmetic, e.g. (15+5)×0.3.
     .replace(/\(([^()\n]+)\)/g, (whole, inner) =>
-      relation.test(inner) || /^\p{Script=Han}{1,5}$/u.test(inner) ? ' ' + inner + ' ' : whole)
+      relation.test(inner) || (/^\s*\p{Script=Han}/u.test(inner) && !operation.test(inner))
+        ? ' ' + inner + ' ' : whole)
     .replace(/(?<=\d)[ \t]*[, ]?(?:结果|得数|和|差|积|商)?(?:就是|等于|为|是)[ \t]*(?=[+\-]?\d)/g, '=')
     .replace(spoken, (_, operand, word: string) => operand +
       ({ 加: '+', 减: '-', 乘: '×', 除: '÷', 不: '≠', 约: '≈', 大: word.includes('等') ? '≥' : '>', 小: word.includes('等') ? '≤' : '<' }[word[0]] || '='))

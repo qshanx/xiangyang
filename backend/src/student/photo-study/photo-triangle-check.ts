@@ -282,7 +282,7 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
   for (const [index, { claim, c }] of anchors.entries()) {
     const context = text.slice(claim.end, anchors[index + 1]?.claim.start)
     const prose = context.replace(/(?:不满足|要求|必须满足|不符合|需要满足|不符合条件)[“"「]?[^。!?，,\n]+/g, '')
-    const description = /(?:两(?:条|根)?(?:短边|较短的边)(?:长度)?(?:之|的)?和|和)(?:刚好|恰好|严格|正好)?(等于|大于|小于)(?:最[长大](?:的)?边|第三边)/g
+    const description = /(?:^\s*|两(?:条|根)?(?:短边|较短的边)(?:长度)?(?:之|的)?和|和)(?:刚好|恰好|严格|正好)?(等于|大于|小于)(?:最[长大](?:的)?边|第三边)/g
     for (const match of prose.matchAll(description)) {
       const after = prose.slice(match.index + match[0].length)
       // A prerequisite for forming any triangle is distinct from what
