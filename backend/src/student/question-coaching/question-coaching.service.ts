@@ -32,6 +32,10 @@ export const newCoaching = (modelMessages: CoachingModelMessage[] = []): Coachin
 const adjustPracticeMessage = /^(?:请)?(?:难一点|简单一点|换一道)[。！!\s]*$/
 const continuePracticeMessage = /^(?:请)?继续练习[。！!\s]*$/
 
+// Marker for an ordinary desktop photo reply refused before any output or save.
+// A generic 503 may instead come from the write or from reading back its receipt.
+export class PhotoReplyRejected extends ServiceUnavailableException {}
+
 export class QuestionCoachingService {
   private readonly learningMapPreparations = new Map<string, Promise<unknown>>()
   private readonly dialogueRequests = new Map<string, Promise<unknown>>()
@@ -351,13 +355,23 @@ export class QuestionCoachingService {
       const discussionMessages: CoachingModelMessage[] = [{ role: 'user', content: JSON.stringify({ learnerGrade: row.user?.studentProfile?.grade?.name || null, viewingStage: state.viewPhase || state.phase }) }, ...modelMessages]
       if (stream) {
         stream.observation?.mark('contextReadyMs')
-        for await (const chunk of this.coach.discussLearningStream({ mode: state.viewPhase || next, photoQuestion: desktopExplanation(row), messages: discussionMessages,
-          observation: stream.observation?.context, targetKind: row.target.kind }, stream.signal, row.photoStudyOrigin || row.target.kind === 'photo-session')) {
-          stream.signal.throwIfAborted()
-          stream.observation?.mark('firstDeltaMs')
-          reply += chunk
-          stream.onDelta(chunk)
+        const mode = state.viewPhase || next
+        const photoQuestion = desktopExplanation(row)
+        try {
+          for await (const chunk of this.coach.discussLearningStream({ mode, photoQuestion, messages: discussionMessages,
+            observation: stream.observation?.context, targetKind: row.target.kind }, stream.signal, row.photoStudyOrigin || row.target.kind === 'photo-session')) {
+            stream.signal.throwIfAborted()
+            stream.observation?.mark('firstDeltaMs')
+            reply += chunk
+            stream.onDelta(chunk)
+          }
+        } catch (error) {
+          if (photoQuestion && mode !== 'practice' && !reply && !stream.signal.aborted && error instanceof WrongQuestionAnalysisUnavailableError) {
+            throw new PhotoReplyRejected(error.message)
+          }
+          throw error
         }
+        if (photoQuestion && mode !== 'practice' && !reply && !stream.signal.aborted) throw new PhotoReplyRejected('回复不完整，请重试')
         reply = learningDisplayText(reply.trim())
         if (!reply) throw new ServiceUnavailableException('回复不完整，请重试')
       } else reply = (await this.coach.discussLearning({ mode: state.viewPhase || next, photoQuestion: desktopExplanation(row), messages: discussionMessages }, row.photoStudyOrigin || row.target.kind === 'photo-session', row.target.kind)).reply

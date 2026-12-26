@@ -221,3 +221,111 @@ test('电脑端暂停和继续在回执前刷新，已保存的状态可操作�
     assert.deepEqual(posts[2], posts[1])
   } finally { await browser.close() }
 })
+
+test('电脑拍题追问仅在明确未保存后解锁，刷新可续问和练习，未知结果按原号重试', { skip: !base || !chrome, timeout: 25000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    await page.setViewport({ width: 1366, height: 768 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub: 1591, activeRole: 'student' })) + '.synthetic'))
+    const sessionId = '15911591-1591-4591-8591-159115911591'
+    const state = {
+      sessionId, version: 5, phase: 'guide', desktopPhotoSolve: true, messages: [],
+      question: { title: '把 18 颗糖平均分成 3 份，每份几颗？', hasSourceImage: false },
+      learningMap: { content: '平均分时，每份一样多。' },
+    }
+    const reason = '这次计算未能核对，请换个问法。'
+    const chats = [], actions = []
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return request.continue()
+      const json = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      if (path === '/api/auth/me') return json({ activeRole: 'student', availableRoles: ['student'] })
+      if (path.endsWith('/coaching')) return json(state)
+      if (path.endsWith('/coaching/action/stream')) {
+        const body = JSON.parse(request.postData())
+        chats.push(body)
+        const sse = (event, data) => request.respond({
+          status: 200, contentType: 'text/event-stream', body: 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n',
+        })
+        // Same status and message. Only an explicit code confirms rejection before saving.
+        if (chats.length === 1) return sse('error', { status: 503, message: reason })
+        if (chats.length === 2 || chats.length === 4) return sse('error', { status: 503, code: 'photo_reply_rejected', message: reason })
+        state.version++
+        const content = chats.length === 3 ? '已知总数和份数，求每份的数量。' : '每份有 6 颗糖。'
+        state.messages.push({ role: 'user', requestId: body.requestId, content: body.message }, { role: 'assistant', content })
+        return sse('done', state)
+      }
+      if (path.endsWith('/coaching/action')) {
+        const body = JSON.parse(request.postData())
+        actions.push(body)
+        state.version++
+        state.viewPhase = body.viewPhase
+        state.dialoguePractice = { status: 'active', rounds: [{
+          id: body.requestId, prompt: '把 20 颗糖平均分成 4 份，每份几颗？', questionType: 'fill_blank', options: [], closed: false, responses: [],
+        }] }
+        return json(state)
+      }
+      return json([])
+    })
+    const field = 'textarea[aria-label="给教练的消息"]'
+    const send = '.composer button[type="submit"]'
+    const alert = '.learning-panel > .error'
+    const practice = '.phase-steps button:last-child'
+    const ask = '为什么要用除法？'
+    const edit = '每一份有几颗糖？'
+    await page.goto(base + '/student/photo-study/sessions/' + sessionId + '?returnTo=' + encodeURIComponent('/student/photo-study?batch=1591'))
+    await page.waitForSelector(field + ':not([readonly])')
+    await page.type(field, ask)
+    await page.click(send)
+    await page.waitForSelector(alert + ' button:enabled')
+    await page.reload()
+    await page.waitForSelector(alert + ' button:enabled')
+    assert.match(await page.$eval(alert, el => el.innerText), /尚未确认.*重试原请求/s)
+    assert.ok(await page.$(field + '[readonly]'))
+    assert.ok(await page.$(practice + ':disabled'))
+    assert.equal(chats.length, 1)
+    const retried = page.waitForResponse(response => response.url().endsWith('/coaching/action/stream'))
+    await page.click(alert + ' button:first-of-type')
+    await retried
+    await page.waitForSelector(alert + ' button:enabled')
+    assert.ok(chats[0].requestId)
+    assert.deepEqual(chats.map(({ action, requestId, message, version }) => [action, requestId, message, version]),
+      Array(2).fill(['chat', chats[0].requestId, ask, 5]))
+    assert.equal(await page.$eval(field, el => el.readOnly), false, '明确未保存的追问不应继续锁住输入框')
+    assert.equal(await page.$eval(field, el => el.value), ask)
+    assert.ok((await page.$eval(alert, el => el.innerText)).includes(reason))
+    assert.doesNotMatch(await page.$eval(alert, el => el.innerText), /重试原请求|尚未确认/)
+    assert.ok(await page.$(practice + ':enabled'))
+    await page.click(send)
+    await page.waitForSelector('.conversation > article.assistant:not(.learning-map)')
+    assert.notEqual(chats[2].requestId, chats[0].requestId)
+    assert.equal(chats[2].message, ask)
+    await page.reload()
+    await page.waitForSelector(field + ':not([readonly])')
+    assert.equal(await page.$eval(field, el => el.value), '', '原文重新发送成功后，刷新不应复活旧草稿')
+    assert.equal(await page.$(alert), null)
+    await page.type(field, '再举个例子？')
+    await page.click(send)
+    await page.waitForSelector(alert + ' button:enabled')
+    assert.equal(await page.$eval(field, el => el.readOnly), false)
+    assert.equal(await page.$eval(field, el => el.value), '再举个例子？')
+    await page.$eval(field, el => el.select())
+    await page.type(field, edit)
+    await page.reload()
+    await page.waitForSelector(send + ':enabled')
+    assert.equal(await page.$eval(field, el => el.value), edit)
+    assert.equal(await page.$(alert), null)
+    await page.click(send)
+    await page.waitForFunction(() => document.querySelector('.conversation').innerText.includes('每份有 6 颗糖'))
+    assert.equal(chats.length, 5)
+    assert.notEqual(chats[4].requestId, chats[3].requestId)
+    assert.equal(chats[4].message, edit)
+    await page.click(practice)
+    await page.waitForSelector('[data-practice-round] input[aria-label="题卡答案"]:enabled')
+    assert.deepEqual(actions.map(body => [body.action, body.viewPhase, body.version]), [['navigate', 'practice', 7]])
+  } finally { await browser.close() }
+})

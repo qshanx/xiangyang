@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express'
 import type { Response } from 'express'
 import { randomUUID } from 'node:crypto'
 import { ActiveRole } from '../../auth/decorators/active-role.decorator'
-import { QuestionCoachingService } from '../question-coaching/question-coaching.service'
+import { PhotoReplyRejected, QuestionCoachingService } from '../question-coaching/question-coaching.service'
 import { PhotoStudyService } from './photo-study.service'
 import { latencyTrace, messageKind, WrongQuestionLatency } from '../wrong-question-latency'
 import { MAX_SOURCE_IMAGE_BYTES } from '../wrong-question-source-image'
@@ -126,5 +126,9 @@ function writeEvent(res: Response, event: string, data: unknown) {
   ;(res as Response & { flush?: () => void }).flush?.()
 }
 function streamError(res: Response, error: unknown, signal: AbortSignal) {
-  if (!signal.aborted) writeEvent(res, 'error', { message: error instanceof HttpException ? error.message : '教练回复暂未完成，已保存的内容会保留，请重试。', status: error instanceof HttpException ? error.getStatus() : 503 })
+  if (!signal.aborted) writeEvent(res, 'error', {
+    message: error instanceof HttpException ? error.message : '教练回复暂未完成，已保存的内容会保留，请重试。',
+    status: error instanceof HttpException ? error.getStatus() : 503,
+    ...(error instanceof PhotoReplyRejected ? { code: 'photo_reply_rejected' } : {}),
+  })
 }
