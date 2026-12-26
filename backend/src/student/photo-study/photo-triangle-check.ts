@@ -270,6 +270,17 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
     if (/^可能会?$/.test(conclusion[1]) || /(?:不一定|未必|可能|也许|不能确定|难以判断|无法确定)\s*(?:会|就)?\s*$/.test(prefix)) return false
     const negated = /(?:并非|不是|并不)\s*$/.test(prefix)
     const positive = /^(能|能够|可|可以)$/.test(conclusion[1]) !== negated
+    // An opening rule can precede cases with opposite outcomes. Check
+    // the rule itself without using it as the verdict for any group.
+    if (!anchor) {
+      const rule = /((?:不?[大小等]于)(?:或[大小等]于)?)(?:最长边|第三边)?(?:时|的情况下)?[, ]*(?:就|则)$/.exec(prefix)
+      if (rule) {
+        const accepts = rule[1].split('或').every(sign =>
+          positive ? sign === '大于' : ['等于', '小于', '不大于'].includes(sign))
+        if (!accepts) return false
+        continue
+      }
+    }
     const clause = text.slice(Math.max(anchor?.claim.end || 0, conclusion.index - 90), conclusion.index).split(/[。;!?\n]/).at(-1)!
     const index = partNumber(clause)
     // In a recap a full list may end in a shared side. Identify the group

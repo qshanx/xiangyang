@@ -1934,6 +1934,20 @@ test('#1591 多问追问的小结和算式按本轮分问核对，不固定套�
   assert.ok(reversed.issue(proof + '当前第二组能围成。'))
 })
 
+test('#1591 追问先讲判断规则再逐组比较，通则不代替具体分问结论', () => {
+  const review = photoCalculationReview({ title: '判断三根木棒能围成三角形吗？第一组5分米、8分米、14分米，第二组6分米、9分米、11分米，第三组8分米、5分米、13分米。' }, '三组再讲一遍，哪组能围成？')
+  const cases = '第一组5+8=13<14，不能围成。第二组6+9=15>11，能围成。第三组5+8=13，不能围成。只有第二组能围成。'
+  for (const rule of ['判断方法：大于就能围成，等于或小于就不能围成。', '两条短边的和大于最长边就能围成三角形。']) {
+    assert.equal(review.issue(rule + cases), undefined)
+    assert.ok(review.issue(rule.replace('大于', '等于') + cases))
+    assert.ok(review.issue(rule + cases.replace('只有第二组', '只有第三组')))
+    assert.ok(review.issue(rule + cases.replace('13<14', '13>14')))
+  }
+  assert.ok(review.issue('两条短边的和大于或等于最长边就能围成。' + cases))
+  assert.ok(review.issue('小于最长边就能围成。' + cases))
+  assert.ok(review.issue('较短两边之和大于第三边就不能围成。' + cases))
+})
+
 test('#1591 追问只修正当轮，保留真实问题和计算审查，不要求重答原题各问', async () => {
   const title = '一支笔单价8元，买5支要多少钱？'
   const ask = '改成7支，比原来多花多少钱？'
