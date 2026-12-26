@@ -11,7 +11,7 @@
 
 ## 职责与状态
 
-- 本模块编排一课的五个阶段，保存阶段事实与其他能力的引用；题目、作答、聊天、判分、反思内容和长期掌握各沿用其 owner。详细边界读 [ARCHITECTURE](../../../ARCHITECTURE.md)。
+- 本模块编排一课的五个阶段，保存阶段事实与其他能力的引用；题目、作答、聊天、判分、反思内容和长期掌握各沿用其 owner。按改动核对相关服务的读写接口与测试。
 - 阶段进入、完成和不适用由 [LessonFiveStepProgressHandler](../../../backend/src/learning-core/five-step/implementation/lesson-five-step-progress-handler.ts) 校验证据与 revision，经 [Store Port](../../../backend/src/learning-core/five-step/implementation/lesson-five-step-store.port.ts) 持久化；[GuidedService](../../../backend/src/student/student-lesson-five-step-guided.service.ts) 也记录引导事件和反思关联。不能把当前实现描述成所有写入只经过一个 Handler。
 - 当前 Controller 直接依赖该 Handler，这是现有接线；新增跨模块调用先查根 [public/v1](../../../backend/src/learning-core/public/v1/index.ts)，不把内部 Handler 当作已经公开的通用接口。安全摘要定义见 [FiveStepSummary](../../../backend/src/learning-core/five-step/public/v1/five-step-summary.ts)。
 
