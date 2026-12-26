@@ -148,7 +148,7 @@ function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases) {
   if (mark?.[3]) return current
   let groups = mark?.[1] ? turns.original : turns.previous
   if (!mark) {
-    const label = /(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)\s*时(?:是|为)?\s*$/.exec(clause)
+    const label = /(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)\s*时(?:是|为)?(?:\s*[,:])?\s*$/.exec(clause)
     if (!label) return
     const named = (c: Comparison) => c.sides.some(n => sameLength(label[1], label[2], n, c.unit))
     if (current.some(named)) return current.filter(named)

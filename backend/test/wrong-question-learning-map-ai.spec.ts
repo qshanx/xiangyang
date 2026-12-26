@@ -1820,6 +1820,16 @@ test('#1591 上轮和原题独立核算，不能把旧条件当作新条件或�
   const now = '5+6=11<13，两条短边之和小于最长边，所以不能围成三角形。'
   const earlier = '和刚才的11厘米比，11厘米时是 5+6=11，两边之和等于第三边；13厘米时是 5+6=11<13，两边之和小于第三边。两种情况都围不成。'
   assert.equal(change.issue(now + earlier), undefined)
+  for (const separator of ['，', '：', ':\n']) {
+    const prior = '11 厘米时' + separator + '$5+6=11$，两边之和等于第三边，不能围成；'
+    const current = '13 厘米时' + separator + '$5+6=11<13$，两边之和小于第三边，也不能围成。'
+    const recap = now + '区别在于：\n' + prior + current
+    assert.equal(change.issue(recap), undefined)
+    assert.ok(change.issue(recap.replace('11 厘米时', '11 米时')))
+    assert.ok(change.issue(recap.replace('等于第三边', '小于第三边')))
+    assert.ok(change.issue(recap.replace('不能围成；', '能围成；')))
+    assert.ok(change.issue(prior))
+  }
   assert.equal(change.issue(now + earlier.slice(earlier.indexOf('，') + 1)), undefined)
   assert.ok(change.issue(now + '11厘米时是5+6=11，两边之和小于第三边。'))
   assert.equal(change.issue(now + '原题中，5+6=11>8，可以围成三角形。'), undefined)
