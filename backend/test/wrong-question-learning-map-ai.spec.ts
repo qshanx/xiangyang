@@ -1912,6 +1912,28 @@ test('#1591 追问结果的中文括注与隐式乘法分开，括注内的算�
   assert.ok(price.issue('8(5+2)=54（元）。'))
 })
 
+test('#1591 多问追问的小结和算式按本轮分问核对，不固定套用第一问', () => {
+  const again = photoCalculationReview({ title: stickProblem }, '原题两问都再讲一下。')
+  const both = '第一问 3+4=7，不能围成三角形。第二问 3+4=7>6，能围成三角形。'
+  assert.equal(again.issue(both), undefined)
+  assert.ok(again.issue(both + '所以现在第二问不能围成。'))
+  assert.equal(again.issue(both + '所以现在第一问不能围成，现在第二问能围成。'), undefined)
+  assert.equal(again.issue(both + '因此本轮第2组能围成，第1组不能围成。'), undefined)
+  assert.equal(again.issue(both + '现在能围成。'), undefined)
+  assert.ok(again.issue(both + '现在不能围成。'))
+  assert.ok(again.issue(both + '现在第一问 3+4=7>6，能围成。'))
+  assert.ok(again.issue(both + '现在第二问两边之和等于第三边。'))
+  assert.equal(again.issue(both + '原题第二问和现在第二问都能围成。'), undefined)
+  assert.ok(again.issue(both + '原题第一问和现在第二问都不能围成。'))
+  assert.ok(again.issue(both + '现在第一问和第二问都能围成。'))
+  assert.ok(again.issue(both + '现在第一问和第二问都不能围成。'))
+  assert.ok(again.issue(both + '现在第三问不能围成。'))
+  const reversed = photoCalculationReview({ title: '三根木条能围成三角形吗？第一组3厘米、4厘米、6厘米，第二组3厘米、4厘米、7厘米。' }, '两组再比较一次。')
+  const proof = '第一组3+4=7>6，能围成。第二组3+4=7，不能围成。'
+  assert.equal(reversed.issue(proof + '当前第一组能围成，第二组不能围成。'), undefined)
+  assert.ok(reversed.issue(proof + '当前第二组能围成。'))
+})
+
 test('#1591 追问只修正当轮，保留真实问题和计算审查，不要求重答原题各问', async () => {
   const title = '一支笔单价8元，买5支要多少钱？'
   const ask = '改成7支，比原来多花多少钱？'

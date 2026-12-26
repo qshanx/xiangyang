@@ -137,20 +137,36 @@ type TurnCases = { original: Comparison[]; previous: Comparison[] }
 
 const turnReference = /(原题|原来|原先|原本|最初)|(刚才|刚刚|上次|上轮|上一[问轮次]|之前)|(现在|本轮|这一轮|这次|目前|当前|(改成|换成|改为|换为|变成))/g
 
+const partReference = /第\s*([一二三四五六七八1-8])\s*[问组]/g
+const subjectReference = new RegExp('(?:' + turnReference.source + ')(?:\\s*' + partReference.source + ')?|' + partReference.source, 'g')
+
+function partNumber(lead: string) {
+  const part = [...lead.matchAll(partReference)].at(-1)?.[1]
+  return part ? Number(part) || '一二三四五六七八'.indexOf(part) + 1 : undefined
+}
+
 // A shared conclusion ("both A and B") must hold for every named
 // subject. Keep each part number attached to its own reference.
 function sharedSubjects(lead: string) {
   if (!/(?:都|均|皆)(?:是|仍然|仍|也)?\s*$/.test(lead)) return
-  const refs = [...lead.matchAll(turnReference)]
+  const refs = [...lead.matchAll(subjectReference)]
   if (refs.length < 2) return
   let first = refs.length - 1
   while (first > 0) {
     const prev = refs[first - 1]
     const gap = lead.slice(prev.index + prev[0].length, refs[first].index)
-    if (!/^\s*(?:第\s*[一二三四五六七八1-8]\s*[问组])?\s*(?:和|与|及|跟|、)\s*$/.test(gap)) break
+    if (!/^\s*(?:和|与|及|跟|、)\s*$/.test(gap)) break
     first--
   }
-  if (first < refs.length - 1) return refs.slice(first).map((ref, i) => lead.slice(ref.index, refs[first + i + 1]?.index))
+  if (first === refs.length - 1) return
+  // In “原题第一问和第二问” the second part inherits the first turn.
+  let turn = ''
+  return refs.slice(first).map(([subject]) => {
+    const mark = subject.match(turnReference)?.[0]
+    if (!mark) return turn + subject
+    turn = mark
+    return subject
+  })
 }
 
 // Only an explicit reference can move a calculation out of the current turn.
@@ -168,7 +184,10 @@ function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases, ro
   const prior = marks.at(-2)
   if (mark?.[4] && prior?.[2] && !/[,:\n]/.test(clause.slice(prior.index, mark.index))) mark = prior
   let pair = false
-  if (mark?.[3]) return current
+  const part = partNumber(mark ? clause.slice(mark.index) : clause)
+  if (mark?.[3] || (!mark && part && !from)) {
+    return part ? current.slice(part - 1, part) : current
+  }
   // “Compared with X” introduces the new result. A stated condition
   // following the heading (“when the third side was 7”) still names X.
   if (!from && mark) {
@@ -189,9 +208,7 @@ function comparedTurn(lead: string, current: Comparison[], turns?: TurnCases, ro
     if (current.some(named)) return current.filter(named)
     groups = [...turns.previous, ...turns.original].filter(named)
   }
-  const part = /第\s*([一二三四五六七八1-8])\s*(?:问|组)/.exec(clause)?.[1]
-  const index = part ? Number(part) || '一二三四五六七八'.indexOf(part) + 1 : 1
-  const selected = groups[index - 1]
+  const selected = groups[(part ?? 1) - 1]
   if (!selected) return []
   // A question about unchanged conditions can itself be the current proof.
   const same = current.find(c => c.originalOrder.every((side, i) =>
@@ -254,8 +271,7 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
     const negated = /(?:并非|不是|并不)\s*$/.test(prefix)
     const positive = /^(能|能够|可|可以)$/.test(conclusion[1]) !== negated
     const clause = text.slice(Math.max(anchor?.claim.end || 0, conclusion.index - 90), conclusion.index).split(/[。;!?\n]/).at(-1)!
-    const number = [...clause.matchAll(/第\s*([一二三四五六七八1-8])\s*(?:问|组)/g)].at(-1)?.[1]
-    const index = number && (Number(number) || '一二三四五六七八'.indexOf(number) + 1)
+    const index = partNumber(clause)
     // In a recap a full list may end in a shared side. Identify the group
     // by the latest distinguishing side, not just by its final length.
     const named = [...clause.matchAll(/(\d+(?:\.\d+)?)\s*(毫米|厘米|分米|千米|米|mm|cm|dm|km|m)/g)]
@@ -268,7 +284,10 @@ export function triangleVerdicts(text: string, claims: NumericClaim[], cases: Co
       && /^\s*[”’」"']?\s*(?:变成|变为|改为|改成|转为|到)了?\s*[“‘「"']?\s*$/.test(text.slice(conclusion.index + conclusion[0].length, following.index)))
     const selected = i === transitionEnd ? cases : comparedTurn(fromVerdict ? prefix : clause, cases, turns, fromVerdict ? 'from' : 'single')
     if (fromVerdict) transitionEnd = i + 1
-    const expected = selected ? selected[0] : matching?.[0] ?? (index ? cases[index - 1] : original ? cases[0] : anchor?.c || anchors[0]?.c)
+    // A turn can contain several cases. Prefer an explicit part, then
+    // the relevant measurement or most recent proof within that turn.
+    const candidate = index ? cases[index - 1] : matching?.[0] ?? (original && !selected ? cases[0] : anchor?.c || anchors[0]?.c)
+    const expected = selected && (!candidate || !selected.includes(candidate)) ? selected[0] : candidate
     const shared = turns && (sharedSubjects(clause)?.map(part => comparedTurn(part, cases, turns)?.[0])
       ?? (/(?:都|均|皆)\s*$/.test(clause) ? anchor?.pair : undefined))
     for (const subject of shared ?? [expected]) {
