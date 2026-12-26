@@ -1071,6 +1071,80 @@ test('real HTTP and PostgreSQL: photo save, switching and readback', { skip: !da
     })
 
     crossPage = false
+    for (const width of [1024, 1440]) await t.test('#1591 desktop whole page recovers within one upload at ' + width, async t => {
+      const out = process.env.PHOTO_CROSS_PAGE_OUT && join(process.env.PHOTO_CROSS_PAGE_OUT, 'first-page', String(width))
+      if (out) await mkdir(out, { recursive: true })
+      const png = join(temporary, 'first-page.png')
+      await sharp(Buffer.from(stickImage)).png().toFile(png)
+      const item = { ...clozeCandidate('sticks', '1', stickProblem), printedStemVisible: true, hasVisualMaterial: true,
+        card: { title: stickProblem, type: 'short_answer', subject: '数学', options: [], userAnswer: '' } }
+      const inputs: string[] = []
+      let submissions = 0, corrections = 0
+      const observe = (request: any) => {
+        if (request.method() === 'POST' && request.url().endsWith('/transcribe/incremental-stream')) submissions++
+      }
+      learningLoopModel = body => {
+        if (!body.tools?.some((tool: any) => tool.function.name === 'propose_page_questions')) return undefined
+        const source = body.messages[1].content.find((part: any) => part.type === 'image_url')
+        inputs.push(createHash('sha256').update(source.image_url.url).digest('hex'))
+        if (width === 1440 && inputs.length === 1) return new Response(null, { status: 503 })
+        const rejected = width === 1024 && !body.messages.some((message: any) =>
+          message.role === 'tool' && message.content.includes('invalid_arguments') && message.content.includes('assessment'))
+        if (!rejected && width === 1024) corrections++
+        const proposal = rejected ? { ...item, assessment: { ...item.assessment, placeholder: true } } : item
+        return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [
+          { index: 0, id: 'page-' + inputs.length, type: 'function', function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions: [proposal] }) } },
+        ] }, finish_reason: 'tool_calls' }] }])
+      }
+      const shot = async (name: string) => {
+        if (!out) return
+        await page.evaluate(() => document.fonts.ready.then(() => true))
+        await page.screenshot({ path: join(out, name + '.png') })
+        await new Promise(resolve => setTimeout(resolve, 900))
+      }
+      let recording
+      page.on('request', observe)
+      try {
+        await page.setViewport({ width, height: 900, isMobile: false, hasTouch: false })
+        await page.goto(base + '/student/wrong-book?book=list&status=all', { waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('.capture-action:not(:disabled)')
+        if (out) recording = await page.screencast({ path: join(out, 'first-page.webm'), fps: 12, overwrite: true })
+        await shot('entry')
+        await page.click('.capture-action:not(:disabled)')
+        await (await page.waitForSelector('.capture-intent button:first-child[aria-pressed=true]')).click()
+        const upload = await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+        await shot('upload')
+        await upload.uploadFile(png)
+        const start = '.desktop-record .start-learning:not(:disabled)'
+        await page.waitForSelector(start + ', [aria-label="整页识别未完成"]', { visible: true })
+        const batch = new URL(page.url()).searchParams.get('batch')
+        assert.ok(batch)
+        const path = 'photo-study/batches/' + batch
+        const saved = await call(path)
+        await shot('result')
+        t.diagnostic(JSON.stringify({ width, submissions, attempts: inputs.length, corrections, status: saved.pages[0].agent.status, count: saved.candidates.length }))
+        assert.equal(saved.pages[0].agent.status, 'ready')
+        assert.equal(saved.pages.length, 1)
+        assert.equal(saved.candidates.length, 1)
+        assert.equal(saved.candidates[0].card.title, stickProblem)
+        assert.equal(inputs.length, 2)
+        assert.equal(new Set(inputs).size, 1)
+        assert.equal(corrections, width === 1024 ? 1 : 0)
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.waitForSelector(start, { visible: true })
+        await shot('reload')
+        const read = await call(path)
+        assert.deepEqual(read.candidates, saved.candidates)
+        assert.equal(read.pages[0].agent.requestId, saved.pages[0].agent.requestId)
+        assert.equal(submissions, 1)
+        assert.equal(inputs.length, 2)
+      } finally {
+        learningLoopModel = undefined
+        page.off('request', observe)
+        await recording?.stop()
+      }
+    })
+
     await page.setViewport({ width: 1440, height: 900, isMobile: false, hasTouch: false })
     await t.test('#1591 desktop photo rejects contradictory calculations before display, retries in place and reopens the same map', async t => {
       const out = process.env.PHOTO_CROSS_PAGE_OUT && join(process.env.PHOTO_CROSS_PAGE_OUT, '1591')

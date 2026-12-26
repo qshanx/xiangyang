@@ -3,13 +3,13 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import { defer, lastValueFrom } from 'rxjs'
 import { PhotoTimingInterceptor } from '../src/student/photo-study/photo-timing'
 import sharp = require('sharp')
 import Ajv from 'ajv'
 import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
-import type { ChatCompletionPort, ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
+import { ChatCompletionError, type ChatCompletionPort, type ChatCompletionRequest } from '../src/learning-core/ports/chat-completion.port'
 import type { PhotoImageLayout } from '../src/ocr/photo-image-layout'
 import type { OcrService } from '../src/ocr/ocr.service'
 import { StudentNotebooksService } from '../src/student/notebooks/student-notebooks.service'
@@ -160,6 +160,165 @@ test('separate acquisition streams previews before atomic persistence', { skip: 
     assert.ok(typeof prompt === 'string')
     assert.match(prompt, /第 1 题必须最先完整闭合.*assessment:\{"verdict":"pending".*全部题面都闭合后/s)
   } finally { gate.resolve(); await f.close() }
+})
+
+test('desktop page startup recovers a confirmed transient failure only before the model starts', { skip: !url, timeout: 25_000 }, async t => {
+  const f = await fixture()
+  try {
+    const original = f.ai.preparePhotoPageAgent
+    f.setResponse({ questions: [{ ...question('q1', 'pending', ''), printedStemVisible: true }] })
+    const unavailable = (code: string) => new Prisma.PrismaClientKnownRequestError('private database detail', { code, clientVersion: Prisma.prismaVersion.client })
+    for (const scenario of [
+      'prepare', 'pool', 'check', 'rollback', 'uncertain write', 'lost acknowledgement', 'credentials',
+      'persistent read', 'shared limit', 'check after output', 'prior attempt', 'cancel while preparing',
+    ]) await t.test(scenario, async () => {
+      let batch = await f.stage(f.user.id, true, 'teacher')
+      const pageId = batch.pages[0].id
+      if (scenario === 'prior attempt') {
+        f.ai.preparePhotoPageAgent = async () => { throw new Error('previous attempt') }
+        batch = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+        assert.equal(batch.pages[0].agent?.status, 'failed')
+      }
+      const cmd = { requestId: randomUUID(), expectedBatchRevision: batch.revision }
+      let prepares = 0, checks = 0, calls = 0, bind = false, transactions = 0
+      const database = new Proxy(f.prisma, {
+        get(target, key) {
+          if (key !== '$transaction') return Reflect.get(target, key)
+          return async (work: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
+            if (!bind) return target.$transaction(work)
+            transactions++
+            if (transactions === 1 && scenario === 'rollback') throw unavailable('P2034')
+            if (transactions === 1 && scenario === 'uncertain write') { bind = false; throw unavailable('P2028') }
+            const result = await target.$transaction(work)
+            bind = false
+            if (transactions === 1 && scenario === 'lost acknowledgement') throw unavailable('P1017')
+            return result
+          }
+        },
+      })
+      const agent = new PhotoPageAgentService(database, f.ai, f.photos, f.refs)
+      f.ai.preparePhotoPageAgent = async (signal: AbortSignal) => {
+        prepares++
+        if (scenario === 'credentials') throw unavailable('P1000')
+        if (scenario === 'persistent read') throw unavailable('P1017')
+        if (prepares === 1) {
+          if (scenario === 'cancel while preparing') await agent.cancel(f.user.id, pageId, cmd)
+          if (scenario === 'pool') throw unavailable('P2024')
+          if (['prepare', 'shared limit', 'prior attempt', 'cancel while preparing'].includes(scenario)) throw unavailable('P1017')
+        }
+        const prepared = await original(signal)
+        bind = true
+        return { ...prepared,
+          assertActive: async (active: AbortSignal) => {
+            await prepared.assertActive(active)
+            checks++
+            if (checks === 1 && scenario === 'check' || scenario === 'check after output' && calls > 0) throw unavailable('P1017')
+          },
+          port: { ...prepared.port, async *stream(request: ChatCompletionRequest) {
+            calls++
+            if (scenario === 'shared limit') throw new ChatCompletionError('upstream_unavailable', 'private endpoint')
+            yield* prepared.port.stream(request)
+          } },
+        }
+      }
+      const submit = () => agent.transcribeIncremental(f.user.id, pageId, cmd, () => {})
+      const result = await submit()
+      const ready = ['prepare', 'pool', 'check', 'rollback'].includes(scenario)
+      const sent = ready || scenario === 'shared limit' || scenario === 'check after output'
+      assert.equal(result.pages[0].agent?.status, ready ? 'ready' : scenario === 'cancel while preparing' ? 'cancelled' : 'failed')
+      assert.doesNotMatch(result.pages[0].agent?.message || '', /private|P\d{4}/)
+      assert.equal(result.candidates.length, ready ? 1 : 0)
+      assert.equal(calls, sent ? 1 : 0)
+      assert.equal(prepares, ['prepare', 'pool', 'persistent read', 'shared limit'].includes(scenario) ? 2 : 1)
+      if (scenario === 'check after output') assert.equal(checks, 2)
+      if (['rollback', 'uncertain write', 'lost acknowledgement'].includes(scenario)) assert.equal(transactions, scenario === 'rollback' ? 2 : 1)
+      const before = { prepares, checks, calls, transactions }
+      const replay = await submit()
+      assert.deepEqual(replay.candidates, result.candidates)
+      assert.equal(replay.pages[0].agent?.status, result.pages[0].agent?.status)
+      assert.deepEqual({ prepares, checks, calls, transactions }, before)
+    })
+  } finally { await f.close() }
+})
+
+test('desktop first-page recovery keeps the original receipt, model and page budget', { skip: !url, timeout: 25_000 }, async t => {
+  const f = await fixture(printedCalculation)
+  try {
+    const original = f.ai.preparePhotoPageAgent
+    const item = { ...question('q1', 'pending', ''), printedStemVisible: true }
+    f.setResponse({ questions: [item] })
+    for (const scenario of [
+      'unavailable', 'start stream failed', '503', 'persistent', 'rate limited', 'unauthorized', 'protocol', 'unclassified',
+      'region', 'collection', 'stale page', 'changed model', 'cancel', 'expired', 'after fragment', 'after card', 'invalid after retry',
+    ]) await t.test(scenario, async () => {
+      const batch = await f.stage(f.user.id, true, scenario === 'collection' ? 'collect' : 'teacher')
+      const pageId = batch.pages[0].id
+      const cmd = { requestId: randomUUID(), expectedBatchRevision: batch.revision }
+      const region = scenario === 'region' ? { x: 0, y: 0, width: 50, height: 40 } : undefined
+      let attempts = 0, revoked = false
+      const sent: ChatCompletionRequest[] = []
+      f.ai.preparePhotoPageAgent = async (signal: AbortSignal) => {
+        const prepared = await original(signal)
+        const stream = prepared.port.stream
+        return { ...prepared,
+          assertActive: async (active: AbortSignal) => {
+            await prepared.assertActive(active)
+            if (revoked) throw new Error('synthetic binding change')
+          },
+          port: { ...prepared.port, async *stream(request: ChatCompletionRequest) {
+            attempts++
+            sent.push(structuredClone({ ...request, signal: undefined }))
+            if (attempts > 1 && scenario !== 'persistent') {
+              if (scenario === 'invalid after retry') f.setResponse({ questions: [{ ...item, invalid: true }] })
+              yield* stream(request)
+              return
+            }
+            if (scenario === 'after fragment' || scenario === 'after card') {
+              const args = scenario === 'after card' ? '{"questions":[' + JSON.stringify(item) : '{"questions":['
+              yield { content: '', model: 'synthetic-model', toolCallDeltas: [
+                { index: 0, id: 'partial', type: 'function' as const, function: { name: 'propose_page_questions', arguments: args } },
+              ] }
+              throw new ChatCompletionError('upstream_stream_failed', 'synthetic stream lost')
+            }
+            if (scenario === 'cancel') await f.agent.cancel(f.user.id, pageId, cmd)
+            if (scenario === 'stale page') await f.prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { revision: { increment: 1 } } })
+            if (scenario === 'expired') {
+              const page = await f.prisma.photoStudyPage.findUniqueOrThrow({ where: { id: pageId } })
+              await f.prisma.photoStudyPage.update({ where: { id: pageId }, data: { agentState: { ...page.agentState as object, deadlineAt: new Date(0).toISOString() } } })
+            }
+            if (scenario === 'changed model') revoked = true
+            if (scenario === 'protocol') throw new ChatCompletionError('invalid_gateway_response', 'invalid response')
+            if (scenario === 'unclassified') throw new Error('unknown outcome')
+            if (scenario === 'start stream failed') throw new ChatCompletionError('upstream_stream_failed', 'no output')
+            if (scenario === 'unavailable') throw new ChatCompletionError('upstream_unavailable', 'no connection')
+            throw new ChatCompletionError('upstream_rejected', 'private upstream error', scenario === 'rate limited' ? 429 : scenario === 'unauthorized' ? 401 : 503)
+          } },
+        }
+      }
+      const submit = () => f.agent.transcribeIncremental(f.user.id, pageId, cmd, () => {}, region)
+      const result = await submit()
+      const recovered = ['unavailable', 'start stream failed', '503'].includes(scenario)
+      const expectedCalls = scenario === 'invalid after retry' ? 4 : recovered || scenario === 'persistent' ? 2 : 1
+      assert.equal(attempts, expectedCalls)
+      if (recovered) {
+        assert.deepEqual(sent[1], sent[0])
+        const prompt = String(sent[0].messages[0].content)
+        assert.doesNotMatch(prompt, /全部题面都闭合后/)
+        assert.match(prompt, /本题闭合前.*assessment 仅写一次.*verdict、correctAnswer 和 analysis/)
+        assert.match(prompt, /填写参考答案，再对照学生原作答判断/)
+      }
+      const state = result.pages[0].agent!
+      assert.equal(state.status, recovered ? 'ready' : scenario === 'cancel' ? 'cancelled' : 'failed')
+      assert.doesNotMatch(state.message || '', /private upstream|synthetic/)
+      assert.equal(result.candidates.length, recovered || scenario === 'after card' ? 1 : 0)
+      assert.equal(state.requestId, cmd.requestId)
+      const replay = await submit()
+      assert.equal(replay.pages[0].agent?.status, state.status)
+      assert.equal(replay.revision, result.revision)
+      assert.deepEqual(replay.candidates.map(c => c.id), result.candidates.map(c => c.id))
+      assert.equal(attempts, expectedCalls)
+    })
+  } finally { await f.close() }
 })
 
 test('late OCR publishes the first desktop teaching preview without waiting for more model output', { skip: !url, timeout: 20_000 }, async () => {
